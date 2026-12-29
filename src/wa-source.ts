@@ -110,6 +110,60 @@ function toTimestampMs(raw: unknown): number {
   return num > 1_000_000_000_000 ? num : num * 1000;
 }
 
+function normalizeJid(jid: string | null | undefined): string {
+  if (!jid) return "";
+  const atIdx = jid.indexOf("@");
+  if (atIdx === -1) return jid.trim();
+  const userPart = jid.slice(0, atIdx).split(":")[0] ?? "";
+  const serverPart = jid.slice(atIdx);
+  return `${userPart}${serverPart}`.trim().toLowerCase();
+}
+
+function getContextInfo(content: proto.IMessage): proto.IContextInfo | null | undefined {
+  return (
+    content.extendedTextMessage?.contextInfo ??
+    content.imageMessage?.contextInfo ??
+    content.videoMessage?.contextInfo ??
+    content.documentMessage?.contextInfo ??
+    content.audioMessage?.contextInfo ??
+    content.stickerMessage?.contextInfo
+  );
+}
+
+/**
+ * Prefixes incoming text with `[TAG_SAYA]` / `[REPLY_SAYA]` when the message mentions
+ * or replies directly to one of the watcher owner's own JIDs (phone JID or LID).
+ * Exported strictly for unit testing.
+ */
+export function annotateDirectTag(
+  text: string,
+  content: proto.IMessage,
+  selfJids: Iterable<string>,
+): string {
+  if (!text) return text;
+  const normalizedSelf = new Set<string>();
+  for (const jid of selfJids) {
+    const clean = normalizeJid(jid);
+    if (clean) normalizedSelf.add(clean);
+  }
+  if (normalizedSelf.size === 0) return text;
+
+  const ctx = getContextInfo(content);
+  if (!ctx) return text;
+
+  const markers: string[] = [];
+  const mentioned = Array.isArray(ctx.mentionedJid) ? ctx.mentionedJid : [];
+  if (mentioned.some((jid) => normalizedSelf.has(normalizeJid(jid)))) {
+    markers.push("[TAG_SAYA]");
+  }
+
+  if (ctx.participant && normalizedSelf.has(normalizeJid(ctx.participant))) {
+    markers.push("[REPLY_SAYA]");
+  }
+
+  return markers.length > 0 ? `${markers.join(" ")} ${text}` : text;
+}
+
 function extractPayload(content: proto.IMessage): {
   text: string;
   mediaType?: IncomingMessage["mediaType"];
@@ -386,6 +440,13 @@ export class BaileysWaSource implements MessageSource {
     const payload = extractPayload(content);
     if (!payload) return;
 
+    const selfJids: string[] = [];
+    const user = this.sock?.user as { id?: string; lid?: string } | undefined;
+    if (user?.id) selfJids.push(user.id);
+    if (user?.lid) selfJids.push(user.lid);
+
+    const text = fromMe ? payload.text : annotateDirectTag(payload.text, content, selfJids);
+
     const senderId = key.participant ?? (fromMe ? "me" : chatId);
     const senderName = fromMe ? "Saya" : pushName || senderId;
 
@@ -400,7 +461,7 @@ export class BaileysWaSource implements MessageSource {
           senderName,
           fromMe: false,
           timestamp: toTimestampMs(rawMsg.messageTimestamp),
-          text: payload.text,
+          text,
           mediaType: payload.mediaType,
           mediaFilename: payload.mediaFilename,
         });
@@ -453,7 +514,7 @@ export class BaileysWaSource implements MessageSource {
       senderName,
       fromMe,
       timestamp: toTimestampMs(rawMsg.messageTimestamp),
-      text: payload.text,
+      text,
       mediaType: payload.mediaType,
       mediaFilename: payload.mediaFilename,
       image,

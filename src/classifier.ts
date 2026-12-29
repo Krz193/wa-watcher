@@ -199,6 +199,7 @@ export async function classifyConversation(
     '- "urgent": butuh tindakan segera (downtime, error produksi, blocker kritis, deadline hari ini, atasan/klien eskalasi).',
     '- "normal": terkait pekerjaan tapi bisa masuk rangkuman berkala.',
     '- "ignore": basa-basi, stiker/ok/makasih tanpa tindak lanjut, obrolan santai di luar kerja.',
+    '- Marker [TAG_SAYA] berarti pengirim men-tag akun saya (@mention); [REPLY_SAYA] berarti pengirim membalas pesan saya.',
     ...(options.workContext ? [`Preferensi gaya/konteks kerja: ${options.workContext}`] : []),
   ].join("\n");
 
