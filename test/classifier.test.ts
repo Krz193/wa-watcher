@@ -34,7 +34,7 @@ describe("classifier", () => {
                   summary: "Error 500 muncul saat login di production.",
                   image_note: "Screenshot DevTools menampilkan HTTP 500 pada /api/login.",
                   suggested_action: "Cek log server auth dan koneksi database.",
-                  reply_draft: "Siap, aku cek log /api/login sekarang ya.",
+                  reply_draft: "Untuk ubah harga:\n1. Buka Channel Manager -> Rates & Availabilities.\n2. Klik Update by Date lalu Apply Update.",
                 }),
               },
             },
@@ -77,7 +77,10 @@ describe("classifier", () => {
     assert.equal(result.needs_reply, true);
     assert.equal(result.image_note, "Screenshot DevTools menampilkan HTTP 500 pada /api/login.");
     assert.equal(result.suggested_action, "Cek log server auth dan koneksi database.");
-    assert.equal(result.reply_draft, "Siap, aku cek log /api/login sekarang ya.");
+    assert.equal(
+      result.reply_draft,
+      "Untuk ubah harga:\n1. Buka Channel Manager -> Rates & Availabilities.\n2. Klik Update by Date lalu Apply Update.",
+    );
     assert.equal(result.needs_manual_check, undefined);
   });
 

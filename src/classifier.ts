@@ -82,7 +82,7 @@ export function parseClassificationResult(
     ? clampString(parsed.suggested_action, 350)
     : undefined;
   const replyDraft =
-    shouldIncludeAction && needsReply ? clampString(parsed.reply_draft, 400) : undefined;
+    shouldIncludeAction && needsReply ? clampString(parsed.reply_draft, 600) : undefined;
 
   return {
     is_work: isWork,
@@ -134,7 +134,7 @@ export async function classifyConversation(
     '  "summary": "ringkasan 1 kalimat",',
     '  "image_note": "deskripsi singkat isi gambar jika ada gambar (opsional)",',
     '  "suggested_action": "solusi atau langkah tindak lanjut singkat 1-2 kalimat jika is_work=true dan urgency!=ignore (kosongkan jika ignore/bukan kerja)",',
-    '  "reply_draft": "template balasan WA siap copy-paste 1-2 kalimat jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas)"',
+    '  "reply_draft": "template balasan WA siap copy-paste jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas). Jika berisi beberapa langkah, gunakan daftar bernomor singkat (1., 2., 3.) per baris dengan newline (\\n) tanpa bertele-tele; jika bukan langkah, cukup 1-2 kalimat singkat."',
     "}",
     "Aturan klasifikasi:",
     '- "urgent": butuh tindakan segera (downtime, error produksi, blocker kritis, deadline hari ini, atasan/klien eskalasi).',
@@ -188,7 +188,7 @@ export async function classifyConversation(
       body: JSON.stringify({
         model: options.model,
         temperature: 0.2,
-        max_tokens: 600,
+        max_tokens: 700,
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemPrompt },
