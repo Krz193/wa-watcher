@@ -1,0 +1,176 @@
+import { readFileSync } from "node:fs";
+import type { AppConfig } from "./types.js";
+
+const WEEKDAY_TO_ISO: Record<string, number> = {
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+  Sun: 7,
+};
+
+function parseHhMm(value: string): number {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!match) {
+    throw new Error(`Invalid time format "${value}", expected HH:MM`);
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) {
+    throw new Error(`Out-of-range time "${value}"`);
+  }
+  return hours * 60 + minutes;
+}
+
+function escapeRegExp(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function loadConfig(configPath: string): AppConfig {
+  const raw = readFileSync(configPath, "utf8");
+  const parsed = JSON.parse(raw) as Partial<AppConfig>;
+
+  if (!parsed.timezone || !Array.isArray(parsed.whitelist) || !parsed.workHours) {
+    throw new Error(`Invalid config at ${configPath}: timezone, whitelist, and workHours are required`);
+  }
+
+  // Validate time format early at startup.
+  parseHhMm(parsed.workHours.start);
+  parseHhMm(parsed.workHours.end);
+
+  return {
+    timezone: parsed.timezone,
+    whitelist: parsed.whitelist.map((id) => id.trim()).filter(Boolean),
+    workHours: {
+      start: parsed.workHours.start,
+      end: parsed.workHours.end,
+      days: Array.isArray(parsed.workHours.days) && parsed.workHours.days.length > 0
+        ? parsed.workHours.days
+        : [1, 2, 3, 4, 5],
+    },
+    urgentRespectsWorkHours: Boolean(parsed.urgentRespectsWorkHours),
+    debounceSeconds: parsed.debounceSeconds ?? 45,
+    digestIntervalMinutes: parsed.digestIntervalMinutes ?? 10,
+    contextLimit: parsed.contextLimit ?? 10,
+    bufferMaxPerChat: parsed.bufferMaxPerChat ?? 50,
+    retentionDays: parsed.retentionDays ?? 7,
+    maxImageBytes: parsed.maxImageBytes ?? 3 * 1024 * 1024,
+    urgentKeywords: Array.isArray(parsed.urgentKeywords) ? parsed.urgentKeywords : [],
+    sensitivePatterns: Array.isArray(parsed.sensitivePatterns) ? parsed.sensitivePatterns : [],
+    workContext: typeof parsed.workContext === "string" ? parsed.workContext.trim() : undefined,
+  };
+}
+
+/**
+ * Matches chatId or altChatId against whitelist and returns the matched canonical ID.
+ * Keeps `@lid` and `@s.whatsapp.net` chats unified when either ID is whitelisted.
+ */
+export function resolveWhitelistedId(
+  config: Pick<AppConfig, "whitelist">,
+  chatId: string,
+  altChatId?: string,
+): string | null {
+  const allowSet = new Set(config.whitelist);
+  if (allowSet.has(chatId)) return chatId;
+  if (altChatId && allowSet.has(altChatId)) return altChatId;
+  return null;
+}
+
+export function isWhitelisted(
+  config: Pick<AppConfig, "whitelist">,
+  chatId: string,
+  altChatId?: string,
+): boolean {
+  return resolveWhitelistedId(config, chatId, altChatId) !== null;
+}
+
+export function compileSensitivePatterns(patterns: string[]): RegExp[] {
+  return patterns.map((pattern) => new RegExp(pattern, "i"));
+}
+
+export function isSensitiveMessage(
+  config: Pick<AppConfig, "sensitivePatterns">,
+  text: string,
+): boolean {
+  if (!text) return false;
+  for (const pattern of config.sensitivePatterns) {
+    try {
+      if (new RegExp(pattern, "i").test(text)) {
+        return true;
+      }
+    } catch {
+      // Skip malformed regex entry rather than crashing the watcher.
+    }
+  }
+  return false;
+}
+
+export function hasUrgentKeyword(
+  config: Pick<AppConfig, "urgentKeywords">,
+  text: string,
+): boolean {
+  if (!text) return false;
+  for (const rawKeyword of config.urgentKeywords) {
+    const keyword = rawKeyword.trim();
+    if (!keyword) continue;
+    const regex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, "i");
+    if (regex.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when `date` falls within configured work days and hours (inclusive of start/end minute).
+ * Example for Asia/Makassar 09:00-18:00 Mon-Fri:
+ * - Mon 08:59 -> false (queued)
+ * - Mon 09:00 -> true  (send)
+ * - Fri 18:00 -> true  (send)
+ * - Fri 18:01 -> false (queued)
+ * - Sat 10:00 -> false (queued)
+ */
+export function isDigestWindowOpen(
+  date: Date,
+  config: Pick<AppConfig, "timezone" | "workHours">,
+): boolean {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: config.timezone,
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
+  const parts = formatter.formatToParts(date);
+  const weekdayStr = parts.find((p) => p.type === "weekday")?.value ?? "";
+  const hourStr = parts.find((p) => p.type === "hour")?.value ?? "0";
+  const minuteStr = parts.find((p) => p.type === "minute")?.value ?? "0";
+
+  const isoDay = WEEKDAY_TO_ISO[weekdayStr];
+  if (!isoDay || !config.workHours.days.includes(isoDay)) {
+    return false;
+  }
+
+  const currentMinutes = Number(hourStr) * 60 + Number(minuteStr);
+  const startMinutes = parseHhMm(config.workHours.start);
+  const endMinutes = parseHhMm(config.workHours.end);
+
+  if (startMinutes <= endMinutes) {
+    return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+  }
+  return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+}
+
+export function formatLocalTime(timestampMs: number, timezone: string): string {
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: timezone,
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(timestampMs));
+}

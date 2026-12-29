@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  hasUrgentKeyword,
+  isDigestWindowOpen,
+  isSensitiveMessage,
+  isWhitelisted,
+  resolveWhitelistedId,
+} from "../src/filter.js";
+
+const baseConfig = {
+  timezone: "Asia/Makassar",
+  whitelist: ["1203630001@g.us", "628123456789@s.whatsapp.net"],
+  workHours: { start: "09:00", end: "18:00", days: [1, 2, 3, 4, 5] },
+  urgentKeywords: ["urgent", "server down", "error 500"],
+  sensitivePatterns: [
+    "\\b(otp|kode\\s*verifikasi|verification\\s*code)\\b",
+    "\\b(mutasi\\s*rekening|cvv|pin\\s*atm)\\b",
+  ],
+};
+
+describe("filter", () => {
+  it("ignores non-whitelisted chats and unifies @lid with altChatId", () => {
+    assert.equal(isWhitelisted(baseConfig, "999999@s.whatsapp.net"), false);
+    assert.equal(isWhitelisted(baseConfig, "1203630001@g.us"), true);
+    assert.equal(
+      resolveWhitelistedId(baseConfig, "1234567890@lid", "628123456789@s.whatsapp.net"),
+      "628123456789@s.whatsapp.net",
+    );
+  });
+
+  it("filters OTP and sensitive banking messages", () => {
+    assert.equal(isSensitiveMessage(baseConfig, "Kode verifikasi kamu adalah 123456"), true);
+    assert.equal(isSensitiveMessage(baseConfig, "OTP login bank: 987654"), true);
+    assert.equal(isSensitiveMessage(baseConfig, "Tolong cek mutasi rekening bulan ini"), true);
+    assert.equal(isSensitiveMessage(baseConfig, "API login return error 500 di staging"), false);
+  });
+
+  it("detects urgent keywords with word boundaries", () => {
+    assert.equal(hasUrgentKeyword(baseConfig, "Ini URGENT banget tolong cek"), true);
+    assert.equal(hasUrgentKeyword(baseConfig, "Kayaknya server down nih"), true);
+    assert.equal(hasUrgentKeyword(baseConfig, "Muncul error 500 waktu checkout"), true);
+    assert.equal(hasUrgentKeyword(baseConfig, "Nanti siang kita bahas ya"), false);
+  });
+
+  it("checks WITA (Asia/Makassar, UTC+8) Mon-Fri digest hours accurately", () => {
+    // 2026-12-28 is Monday
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T08:59:00+08:00"), baseConfig), false);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T09:00:00+08:00"), baseConfig), true);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T18:00:00+08:00"), baseConfig), true);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T18:01:00+08:00"), baseConfig), false);
+
+    // 2026-12-26 is Saturday, 2026-12-27 is Sunday
+    assert.equal(isDigestWindowOpen(new Date("2026-12-26T10:00:00+08:00"), baseConfig), false);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-27T14:00:00+08:00"), baseConfig), false);
+
+    // Friday 18:00 WITA (UTC 10:00) open, 18:01 queued
+    assert.equal(isDigestWindowOpen(new Date("2026-12-25T10:00:00Z"), baseConfig), true);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-25T10:01:00Z"), baseConfig), false);
+  });
+});

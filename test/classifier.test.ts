@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { classifyConversation } from "../src/classifier.js";
+import type { StoredMessage } from "../src/types.js";
+
+const sampleMessages: StoredMessage[] = [
+  {
+    id: "1",
+    chatId: "g@g.us",
+    senderName: "Dina",
+    fromMe: false,
+    timestamp: 1_700_000_000_000,
+    text: "[Gambar]",
+  },
+];
+
+describe("classifier", () => {
+  it("parses valid JSON including suggested_action, reply_draft, and image_note", async () => {
+    let capturedUrl = "";
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_work: true,
+                  urgency: "urgent",
+                  needs_reply: true,
+                  summary: "Error 500 muncul saat login di production.",
+                  image_note: "Screenshot DevTools menampilkan HTTP 500 pada /api/login.",
+                  suggested_action: "Cek log server auth dan koneksi database.",
+                  reply_draft: "Siap, aku cek log /api/login sekarang ya.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const result = await classifyConversation(
+      {
+        chatName: "Tim Backend",
+        messages: sampleMessages,
+        image: { buffer: Buffer.from("fake-image"), mimeType: "image/png" },
+        urgentKeywordHit: false,
+      },
+      {
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+        apiKey: "test-key",
+        model: "gemini-2.5-flash",
+        enableVision: true,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(
+      capturedUrl,
+      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    );
+    const messages = (capturedBody as { messages: Array<{ role: string; content: unknown }> } | null)?.messages;
+    assert.equal(messages?.[1]?.role, "user");
+    assert.equal(Array.isArray(messages?.[1]?.content), true);
+
+    assert.equal(result.is_work, true);
+    assert.equal(result.urgency, "urgent");
+    assert.equal(result.needs_reply, true);
+    assert.equal(result.image_note, "Screenshot DevTools menampilkan HTTP 500 pada /api/login.");
+    assert.equal(result.suggested_action, "Cek log server auth dan koneksi database.");
+    assert.equal(result.reply_draft, "Siap, aku cek log /api/login sekarang ya.");
+    assert.equal(result.needs_manual_check, undefined);
+  });
+
+  it("flags needs_manual_check when vision is enabled but model omits image_note", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_work: true,
+                  urgency: "normal",
+                  needs_reply: false,
+                  summary: "Ada gambar tanpa deskripsi.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+
+    const result = await classifyConversation(
+      {
+        chatName: "Tim Backend",
+        messages: sampleMessages,
+        image: { buffer: Buffer.from("fake-image"), mimeType: "image/jpeg" },
+        urgentKeywordHit: false,
+      },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: true,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(result.needs_manual_check, true);
+    assert.equal(result.reply_draft, undefined);
+  });
+
+  it("falls back safely on corrupted JSON and preserves urgent urgency on keyword hit", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "bukan json valid" } }],
+        }),
+        { status: 200 },
+      );
+
+    const result = await classifyConversation(
+      {
+        chatName: "Ops",
+        messages: sampleMessages,
+        urgentKeywordHit: true,
+      },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: false,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(result.is_work, true);
+    assert.equal(result.urgency, "urgent");
+    assert.equal(result.needs_reply, true);
+    assert.equal(result.needs_manual_check, true);
+  });
+
+  it("falls back safely on timeout", async () => {
+    const mockFetch: typeof fetch = async (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+
+    const result = await classifyConversation(
+      {
+        chatName: "Ops",
+        messages: sampleMessages,
+        urgentKeywordHit: false,
+        imageNeedsManualCheck: true,
+      },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: true,
+        textTimeoutMs: 20,
+        visionTimeoutMs: 20,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(result.urgency, "normal");
+    assert.equal(result.needs_manual_check, true);
+    assert.match(result.summary, /timeout/i);
+  });
+});

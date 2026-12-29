@@ -1,0 +1,37 @@
+{
+  "timezone": "Asia/Makassar",
+  "whitelist": [],
+  "workHours": {
+    "start": "09:00",
+    "end": "18:00",
+    "days": [1, 2, 3, 4, 5]
+  },
+  "urgentRespectsWorkHours": false,
+  "debounceSeconds": 45,
+  "digestIntervalMinutes": 10,
+  "contextLimit": 10,
+  "bufferMaxPerChat": 50,
+  "retentionDays": 7,
+  "maxImageBytes": 3145728,
+  "urgentKeywords": [
+    "urgent",
+    "darurat",
+    "server down",
+    "error 500",
+    "http 500",
+    "outage",
+    "critical",
+    "kritis",
+    "asap",
+    "deadline hari ini",
+    "prod down",
+    "production error"
+  ],
+  "sensitivePatterns": [
+    "\\b(otp|kode\\s*(verifikasi|otp|keamanan)|verification\\s*code|one[- ]time\\s*password)\\b",
+    "\\b(jangan\\s*berikan\\s*kode|do\\s*not\\s*share\\s*this\\s*code)\\b",
+    "\\b(mutasi\\s*rekening|saldo\\s*(awal|akhir)|no\\.?\\s*rek(ening)?|cvv|pin\\s*atm)\\b",
+    "\\b(reset\\s*password|tautan\\s*verifikasi|magic\\s*link)\\b"
+  ],
+  "workContext": "Tulis ringkasan, solusi, dan template balasan dalam Bahasa Indonesia yang santai-profesional, singkat, jelas, dan siap langsung copy-paste ke WhatsApp."
+}

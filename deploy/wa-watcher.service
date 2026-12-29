@@ -1,0 +1,23 @@
+[Unit]
+Description=wa-work-watcher (strictly read-only WhatsApp work notifier)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kruzz
+Group=kruzz
+WorkingDirectory=/home/kruzz/wa-work-watcher
+ExecStart=/usr/bin/node /home/kruzz/wa-work-watcher/dist/index.js
+Restart=on-failure
+RestartSec=10
+MemoryMax=300M
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=NODE_ENV=production
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
