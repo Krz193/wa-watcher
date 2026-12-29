@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { loadKnowledgeBase, selectRelevantKnowledge } from "../src/knowledge.js";
+import { loadKnowledgeBase, loadRoleContext, selectRelevantKnowledge } from "../src/knowledge.js";
 
 function withTempKnowledgeDir(files: Record<string, string>, fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), "wa-kb-"));
@@ -25,10 +25,13 @@ describe("knowledge loader", () => {
 
     withTempKnowledgeDir(
       {
+        "_role.md": "Peran: Web Dev Djitugo & Tech Support Bedshero.",
         "bedshero-pms-support-guide.md": "## Rates\nArahkan ke Update by Date untuk ubah harga.",
       },
       (dir) => {
         const kb = loadKnowledgeBase(dir);
+        assert.equal(kb.fileCount, 1);
+        assert.equal(loadRoleContext(dir), "Peran: Web Dev Djitugo & Tech Support Bedshero.");
         assert.equal(selectRelevantKnowledge(kb, "Alumni 9i", ["makan siang yuk"]), "");
       },
     );

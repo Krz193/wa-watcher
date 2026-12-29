@@ -1,4 +1,5 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { AppConfig, TimeRange } from "./types.js";
 
 const WEEKDAY_TO_ISO: Record<string, number> = {
@@ -55,6 +56,10 @@ export function loadConfig(configPath: string): AppConfig {
 
   return {
     timezone: parsed.timezone,
+    whitelistFile:
+      typeof parsed.whitelistFile === "string" && parsed.whitelistFile.trim()
+        ? parsed.whitelistFile.trim()
+        : "./data/whitelist.json",
     whitelist: parsed.whitelist.map((id) => id.trim()).filter(Boolean),
     workHours: {
       ranges,
@@ -165,26 +170,66 @@ export function isIgnoredSuggestion(
   return ignored.has(chatId) || Boolean(altChatId && ignored.has(altChatId));
 }
 
-/**
- * Atomically updates only `whitelist` and `ignoredSuggestions` in `config.json`
- * while preserving other fields and keeping strict 0600 permissions.
- */
-export function saveConfigLists(
-  configPath: string,
-  lists: Pick<AppConfig, "whitelist" | "ignoredSuggestions">,
-): void {
-  const raw = readFileSync(configPath, "utf8");
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  parsed.whitelist = Array.from(new Set(lists.whitelist.map((id) => id.trim()).filter(Boolean)));
-  parsed.ignoredSuggestions = Array.from(
-    new Set(lists.ignoredSuggestions.map((id) => id.trim()).filter(Boolean)),
-  );
+export interface WhitelistState {
+  whitelist: string[];
+  ignoredSuggestions: string[];
+}
 
-  const tmpPath = `${configPath}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(parsed, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  renameSync(tmpPath, configPath);
+function normalizeIdList(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return Array.from(
+    new Set(
+      items
+        .filter((v): v is string => typeof v === "string")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+/**
+ * Loads runtime whitelist state from `filePath`.
+ * If missing, initializes it atomically from `fallback` (one-time migration from legacy config.json).
+ */
+export function loadWhitelistState(
+  filePath: string,
+  fallback: WhitelistState,
+): { state: WhitelistState; migrated: boolean } {
+  if (existsSync(filePath)) {
+    const raw = readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw) as Partial<WhitelistState>;
+    return {
+      state: {
+        whitelist: normalizeIdList(parsed.whitelist),
+        ignoredSuggestions: normalizeIdList(parsed.ignoredSuggestions),
+      },
+      migrated: false,
+    };
+  }
+
+  const state: WhitelistState = {
+    whitelist: normalizeIdList(fallback.whitelist),
+    ignoredSuggestions: normalizeIdList(fallback.ignoredSuggestions),
+  };
+  saveWhitelistState(filePath, state);
+  return { state, migrated: true };
+}
+
+/**
+ * Atomically persists runtime whitelist and ignoredSuggestions with strict 0600 permissions.
+ * Leaves tracked `config.json` completely untouched.
+ */
+export function saveWhitelistState(filePath: string, state: WhitelistState): void {
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+  const clean: WhitelistState = {
+    whitelist: normalizeIdList(state.whitelist),
+    ignoredSuggestions: normalizeIdList(state.ignoredSuggestions),
+  };
+  const tmpPath = `${filePath}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(clean, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  renameSync(tmpPath, filePath);
   try {
-    chmodSync(configPath, 0o600);
+    chmodSync(filePath, 0o600);
   } catch {
     // Ignore chmod issues on platforms that do not enforce POSIX file modes.
   }

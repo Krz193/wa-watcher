@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { classifyConversation } from "./classifier.js";
 import { loadConfig, hasUrgentKeyword } from "./filter.js";
-import { loadKnowledgeBase, selectRelevantKnowledge } from "./knowledge.js";
+import { loadKnowledgeBase, loadRoleContext, selectRelevantKnowledge } from "./knowledge.js";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -22,6 +22,9 @@ async function main(): Promise<void> {
   const knowledgeDir = process.env.KNOWLEDGE_DIR?.trim() || "./knowledge";
   const config = loadConfig(configPath);
   const kb = loadKnowledgeBase(knowledgeDir);
+  const roleContext = loadRoleContext(knowledgeDir);
+  const effectiveWorkContext =
+    [config.workContext, roleContext].filter(Boolean).join("\n\n") || undefined;
 
   const aiBaseUrl = requireEnv("AI_BASE_URL");
   const aiApiKey = requireEnv("AI_API_KEY");
@@ -76,7 +79,7 @@ async function main(): Promise<void> {
         apiKey: aiApiKey,
         model: aiModel,
         enableVision,
-        workContext: config.workContext,
+        workContext: effectiveWorkContext,
       },
     );
     const elapsedMs = Date.now() - start;

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { classifyConversation } from "./classifier.js";
-import { loadKnowledgeBase, selectRelevantKnowledge } from "./knowledge.js";
+import { loadKnowledgeBase, loadRoleContext, selectRelevantKnowledge } from "./knowledge.js";
 import {
   hasReviewKeyword,
   hasUrgentKeyword,
@@ -8,8 +8,9 @@ import {
   isIgnoredSuggestion,
   isSensitiveMessage,
   loadConfig,
+  loadWhitelistState,
   resolveWhitelistedId,
-  saveConfigLists,
+  saveWhitelistState,
 } from "./filter.js";
 import { Store } from "./store.js";
 import { TelegramNotifier } from "./telegram.js";
@@ -51,6 +52,18 @@ async function main(): Promise<void> {
   const knowledgeDir = process.env.KNOWLEDGE_DIR?.trim() || "./knowledge";
 
   const config = loadConfig(configPath);
+  const { state: whitelistState, migrated } = loadWhitelistState(config.whitelistFile, {
+    whitelist: config.whitelist,
+    ignoredSuggestions: config.ignoredSuggestions,
+  });
+  config.whitelist = whitelistState.whitelist;
+  config.ignoredSuggestions = whitelistState.ignoredSuggestions;
+  if (migrated) {
+    console.log(
+      `[WHITELIST] Migrasi awal ke ${config.whitelistFile} (${config.whitelist.length} whitelist, ${config.ignoredSuggestions.length} diabaikan).`,
+    );
+  }
+
   const enableVision = parseBoolEnv("ENABLE_VISION", true);
   const logChatIds = parseBoolEnv("LOG_CHAT_IDS", false);
   const listGroups = parseBoolEnv("LIST_GROUPS", false);
@@ -80,6 +93,12 @@ async function main(): Promise<void> {
       `[KNOWLEDGE] Memuat ${knowledgeBase.fileCount} file docs (${knowledgeBase.sections.length} section) dari ${knowledgeDir}.`,
     );
   }
+  const roleContext = loadRoleContext(knowledgeDir);
+  if (roleContext) {
+    console.log(`[ROLE] Memuat konteks peran dari ${knowledgeDir}/_role.md (${roleContext.length} chars).`);
+  }
+  const effectiveWorkContext =
+    [config.workContext, roleContext].filter(Boolean).join("\n\n") || undefined;
 
   const telegram = new TelegramNotifier({
     botToken: telegramBotToken,
@@ -178,7 +197,7 @@ async function main(): Promise<void> {
           apiKey: aiApiKey,
           model: aiModel,
           enableVision,
-          workContext: config.workContext,
+          workContext: effectiveWorkContext,
         },
       );
 
@@ -357,7 +376,7 @@ async function main(): Promise<void> {
       }
       config.ignoredSuggestions = config.ignoredSuggestions.filter((id) => id !== targetChatId);
       reviewCooldowns.delete(targetChatId);
-      saveConfigLists(configPath, config);
+      saveWhitelistState(config.whitelistFile, config);
       console.log(`[WHITELIST] Ditambahkan via Telegram: ${targetChatId}`);
       return "✅ Ditambahkan ke whitelist";
     }
@@ -366,7 +385,7 @@ async function main(): Promise<void> {
       config.ignoredSuggestions.push(targetChatId);
     }
     reviewCooldowns.delete(targetChatId);
-    saveConfigLists(configPath, config);
+    saveWhitelistState(config.whitelistFile, config);
     console.log(`[WHITELIST] Diabaikan via Telegram: ${targetChatId}`);
     return "🙈 Diabaikan";
   }

@@ -180,15 +180,16 @@ sudo systemctl restart wa-watcher
 | Key | Fungsi |
 | :--- | :--- |
 | `timezone` | Zona waktu evaluasi jam kerja & tampilan waktu (default `Asia/Makassar`) |
-| `whitelist` | Daftar JID grup/DM yang dipantau (otomatis diperbarui lewat tombol Telegram) |
+| `whitelistFile` | Path file runtime state di luar Git (`./data/whitelist.json`) |
+| `whitelist` | Fallback awal saja bila `whitelistFile` belum ada (auto-migrasi sekali) |
 | `workHours` | Jadwal aktif (`ranges`: `09:00–12:00`, `13:00–18:00`, `days`: `[1..5]`) |
 | `urgentRespectsWorkHours` | `false` agar `URGENT` dikirim 24/7 |
 | `normalRealtimeInWorkHours` | `true` agar `normal` dikirim langsung setelah debounce saat jam aktif |
 | `urgentKeywords` | Keyword kritis yang melewati debounce 45 detik (tetap lewat AI) |
 | `reviewKeywords` | Keyword lokal untuk memicu kartu `PERLU REVIEW` pada chat non-whitelist |
-| `ignoredSuggestions` | Daftar ID chat yang sudah diklik `Abaikan` (permanen) |
+| `ignoredSuggestions` | Fallback awal saja; runtime disimpan di `whitelistFile` |
 | `sensitivePatterns` | Daftar regex lokal untuk menyaring OTP / kode verifikasi / mutasi |
-| `workContext` | Konteks domain & gaya bahasa untuk solusi dan draft balasan |
+| `workContext` | Konteks umum; profil peran pribadi bisa ditaruh di `knowledge/_role.md` (selalu masuk `systemPrompt`) |
 
 ---
 

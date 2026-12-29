@@ -81,6 +81,8 @@ export interface WorkHoursConfig {
 
 export interface AppConfig {
   timezone: string;
+  /** Path to runtime state file storing whitelist & ignoredSuggestions (outside Git). */
+  whitelistFile: string;
   whitelist: string[];
   workHours: WorkHoursConfig;
   urgentRespectsWorkHours: boolean;

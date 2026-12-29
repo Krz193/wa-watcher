@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -10,8 +10,9 @@ import {
   isIgnoredSuggestion,
   isSensitiveMessage,
   isWhitelisted,
+  loadWhitelistState,
   resolveWhitelistedId,
-  saveConfigLists,
+  saveWhitelistState,
 } from "../src/filter.js";
 
 const baseConfig = {
@@ -93,20 +94,23 @@ describe("filter", () => {
 
     const dir = mkdtempSync(join(tmpdir(), "wa-cfg-"));
     try {
-      const path = join(dir, "config.json");
-      writeFileSync(
-        path,
-        JSON.stringify({ timezone: "Asia/Makassar", whitelist: [], ignoredSuggestions: [] }),
-        "utf8",
-      );
-      saveConfigLists(path, {
-        whitelist: ["a@g.us", "a@g.us", "b@s.whatsapp.net"],
+      const statePath = join(dir, "data", "whitelist.json");
+      const migrated = loadWhitelistState(statePath, {
+        whitelist: ["a@g.us", "a@g.us"],
         ignoredSuggestions: ["c@g.us"],
       });
-      const updated = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-      assert.equal(updated.timezone, "Asia/Makassar");
-      assert.deepEqual(updated.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
-      assert.deepEqual(updated.ignoredSuggestions, ["c@g.us"]);
+      assert.equal(migrated.migrated, true);
+      assert.deepEqual(migrated.state.whitelist, ["a@g.us"]);
+      assert.deepEqual(migrated.state.ignoredSuggestions, ["c@g.us"]);
+
+      saveWhitelistState(statePath, {
+        whitelist: ["a@g.us", "b@s.whatsapp.net"],
+        ignoredSuggestions: ["c@g.us"],
+      });
+      const reloaded = loadWhitelistState(statePath, { whitelist: [], ignoredSuggestions: [] });
+      assert.equal(reloaded.migrated, false);
+      assert.deepEqual(reloaded.state.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
+      assert.deepEqual(reloaded.state.ignoredSuggestions, ["c@g.us"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

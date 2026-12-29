@@ -108,6 +108,7 @@ function splitMarkdownSections(filename: string, raw: string): KnowledgeSection[
 
 /**
  * Loads all top-level `.md` documentation files from `dir` into lightweight in-memory sections.
+ * Files starting with `_` (such as `_role.md`) are skipped here so they are not keyword-indexed.
  * Missing or empty directory safely returns an empty KnowledgeBase.
  */
 export function loadKnowledgeBase(dir: string): KnowledgeBase {
@@ -116,7 +117,7 @@ export function loadKnowledgeBase(dir: string): KnowledgeBase {
   }
 
   const files = readdirSync(dir)
-    .filter((name) => name.toLowerCase().endsWith(".md"))
+    .filter((name) => name.toLowerCase().endsWith(".md") && !name.startsWith("_"))
     .sort();
 
   const sections: KnowledgeSection[] = [];
@@ -130,6 +131,21 @@ export function loadKnowledgeBase(dir: string): KnowledgeBase {
   }
 
   return { fileCount: files.length, sections };
+}
+
+/**
+ * Loads optional `_role.md` containing the owner's role and reply guidelines.
+ * Always included in the AI system prompt when present (benefits from prompt caching).
+ */
+export function loadRoleContext(dir: string): string {
+  if (!dir) return "";
+  const rolePath = join(dir, "_role.md");
+  if (!existsSync(rolePath)) return "";
+  try {
+    return readFileSync(rolePath, "utf8").trim();
+  } catch {
+    return "";
+  }
 }
 
 function trimAtLineBoundary(text: string, maxChars: number): string {
