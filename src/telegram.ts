@@ -3,8 +3,8 @@ import type { DigestItem } from "./types.js";
 
 const TELEGRAM_MAX_CHARS = 4000;
 const REQUEST_TIMEOUT_MS = 10_000;
-const POLL_TIMEOUT_SEC = 20;
-const POLL_FETCH_TIMEOUT_MS = 30_000;
+const POLL_TIMEOUT_SEC = 10;
+const POLL_FETCH_TIMEOUT_MS = 20_000;
 const MAX_RETRIES = 2;
 
 export type WhitelistAction = "add" | "ignore";
@@ -296,7 +296,9 @@ export class TelegramNotifier {
         const isAbort = err instanceof Error && err.name === "AbortError";
         if (!isAbort) {
           const reason = err instanceof Error ? err.message : String(err);
-          console.warn(`[TELEGRAM] Polling tombol error: ${reason}`);
+          const cause =
+            err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : "";
+          console.warn(`[TELEGRAM] Polling tombol error: ${reason}${cause}`);
           await sleep(4_000);
         }
       } finally {
