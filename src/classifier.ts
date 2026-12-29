@@ -44,6 +44,64 @@ function stripCodeFences(raw: string): string {
   return fenced?.[1]?.trim() ?? trimmed;
 }
 
+/**
+ * Escapes bare control characters (newline/carriage return/tab) that appear inside JSON strings.
+ * Leaves structural whitespace outside quotes untouched.
+ */
+function escapeControlCharsInJsonStrings(input: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (!inString) {
+      out += ch;
+      if (ch === '"') inString = true;
+      continue;
+    }
+
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      continue;
+    }
+    if (ch === "\n") {
+      out += "\\n";
+      continue;
+    }
+    if (ch === "\r") {
+      out += "\\r";
+      continue;
+    }
+    if (ch === "\t") {
+      out += "\\t";
+      continue;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
+function safeJsonParseObject(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return JSON.parse(escapeControlCharsInJsonStrings(raw)) as Record<string, unknown>;
+  }
+}
+
 export function parseClassificationResult(
   rawText: string,
   options: { expectImageNote: boolean; urgentKeywordHit: boolean },
@@ -53,7 +111,7 @@ export function parseClassificationResult(
     throw new Error("AI returned empty content");
   }
 
-  const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  const parsed = safeJsonParseObject(cleaned);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error("AI JSON root must be an object");
   }
@@ -134,8 +192,9 @@ export async function classifyConversation(
     '  "summary": "ringkasan 1 kalimat",',
     '  "image_note": "deskripsi singkat isi gambar jika ada gambar (opsional)",',
     '  "suggested_action": "solusi atau langkah tindak lanjut singkat 1-2 kalimat jika is_work=true dan urgency!=ignore (kosongkan jika ignore/bukan kerja)",',
-    '  "reply_draft": "template balasan WA siap copy-paste jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas). Jika berisi beberapa langkah, gunakan daftar bernomor singkat (1., 2., 3.) per baris dengan newline (\\n) tanpa bertele-tele; jika bukan langkah, cukup 1-2 kalimat singkat."',
+    '  "reply_draft": "template balasan WA siap copy-paste jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas). Jika berisi beberapa langkah, gunakan daftar bernomor singkat (1., 2., 3.) dipisahkan escape \\\\n (bukan newline mentah) tanpa bertele-tele; jika bukan langkah, cukup 1-2 kalimat singkat."',
     "}",
+    "Aturan JSON ketat: selalu escape baris baru sebagai \\n dan escape tanda kutip ganda di dalam string JSON.",
     "Aturan klasifikasi:",
     '- "urgent": butuh tindakan segera (downtime, error produksi, blocker kritis, deadline hari ini, atasan/klien eskalasi).',
     '- "normal": terkait pekerjaan tapi bisa masuk rangkuman berkala.',
@@ -175,54 +234,89 @@ export async function classifyConversation(
       ]
     : promptText;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const baseMessages: Array<{ role: string; content: string | OpenAiContentPart[] }> = [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userContent },
+  ];
 
-  try {
-    const response = await fetchFn(buildEndpointUrl(options.baseUrl), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${options.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: options.model,
-        temperature: 0.2,
-        max_tokens: 700,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
-      }),
-      signal: controller.signal,
-    });
+  const maxAttempts = 2;
+  let lastReason = "unknown error";
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const messages =
+        attempt === 1
+          ? baseMessages
+          : [
+              ...baseMessages,
+              {
+                role: "user",
+                content:
+                  "Output sebelumnya bukan JSON valid atau terpotong. Kembalikan HANYA 1 objek JSON valid sesuai skema; escape semua newline sebagai \\n dan tanda kutip ganda di dalam string.",
+              },
+            ];
+
+      const response = await fetchFn(buildEndpointUrl(options.baseUrl), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${options.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: options.model,
+          temperature: attempt === 1 ? 0.2 : 0,
+          max_tokens: 1000,
+          response_format: { type: "json_object" },
+          messages,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = (await response.json()) as {
+        choices?: Array<{
+          finish_reason?: string | null;
+          message?: { content?: string | null };
+        }>;
+      };
+      const choice = data.choices?.[0];
+      const finishReason = choice?.finish_reason ?? "unknown";
+      const content = choice?.message?.content;
+      if (typeof content !== "string") {
+        throw new Error(`missing choices[0].message.content [finish_reason=${finishReason}]`);
+      }
+
+      try {
+        return parseClassificationResult(content, {
+          expectImageNote: useVision,
+          urgentKeywordHit: input.urgentKeywordHit,
+        });
+      } catch (parseErr) {
+        const msg = parseErr instanceof Error ? parseErr.message : String(parseErr);
+        lastReason = `${msg} [finish_reason=${finishReason}]`;
+        if (attempt < maxAttempts) {
+          continue;
+        }
+        return buildFallbackResult(input, lastReason);
+      }
+    } catch (err) {
+      lastReason =
+        err instanceof Error
+          ? err.name === "AbortError"
+            ? `timeout ${Math.round(timeoutMs / 1000)}s`
+            : err.message
+          : "unknown error";
+      return buildFallbackResult(input, lastReason);
+    } finally {
+      clearTimeout(timer);
     }
-
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-    };
-    const content = data.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
-      throw new Error("missing choices[0].message.content");
-    }
-
-    return parseClassificationResult(content, {
-      expectImageNote: useVision,
-      urgentKeywordHit: input.urgentKeywordHit,
-    });
-  } catch (err) {
-    const reason =
-      err instanceof Error
-        ? err.name === "AbortError"
-          ? `timeout ${Math.round(timeoutMs / 1000)}s`
-          : err.message
-        : "unknown error";
-    return buildFallbackResult(input, reason);
-  } finally {
-    clearTimeout(timer);
   }
+
+  return buildFallbackResult(input, lastReason);
 }

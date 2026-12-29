@@ -186,4 +186,65 @@ describe("classifier", () => {
     assert.equal(result.needs_manual_check, true);
     assert.match(result.summary, /timeout/i);
   });
+
+  it("handles raw unescaped newlines inside JSON strings", async () => {
+    const rawWithLiteralNewline =
+      '{"is_work":true,"urgency":"normal","needs_reply":true,"summary":"Cara ubah harga","reply_draft":"Langkah:\n1. Buka menu.\n2. Klik simpan."}';
+
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: rawWithLiteralNewline } }] }),
+        { status: 200 },
+      );
+
+    const result = await classifyConversation(
+      { chatName: "BedsHero", messages: sampleMessages, urgentKeywordHit: false },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: false,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(result.needs_manual_check, undefined);
+    assert.equal(result.reply_draft, "Langkah:\n1. Buka menu.\n2. Klik simpan.");
+  });
+
+  it("retries once on truncated/unterminated JSON and succeeds on retry", async () => {
+    let calls = 0;
+    const mockFetch: typeof fetch = async () => {
+      calls += 1;
+      const content =
+        calls === 1
+          ? '{"is_work":true,"urgency":"normal","needs_reply":true,"summary":"Terpotong di tengah'
+          : JSON.stringify({
+              is_work: true,
+              urgency: "normal",
+              needs_reply: true,
+              summary: "Permintaan cek akun baru.",
+              reply_draft: "Baik kak, kami cek ya.",
+            });
+      return new Response(
+        JSON.stringify({ choices: [{ finish_reason: calls === 1 ? "length" : "stop", message: { content } }] }),
+        { status: 200 },
+      );
+    };
+
+    const result = await classifyConversation(
+      { chatName: "Hospitality Bali System Only", messages: sampleMessages, urgentKeywordHit: false },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: false,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(calls, 2);
+    assert.equal(result.needs_manual_check, undefined);
+    assert.equal(result.summary, "Permintaan cek akun baru.");
+  });
 });
