@@ -95,7 +95,30 @@ Service memakai `MemoryMax=300M` dan `UMask=0077` agar file SQLite (`.db`, `.db-
 
 ---
 
-## 5. Ganti Provider AI (DeepSeek → Gemini)
+## 5. Tambah Docs Referensi Sistem di VPS (Opsional, Hemat Token)
+
+Simpan dokumentasi Markdown (`.md`) sistem internal (mis. Bedshero PMS & Billing, atau sistem lain di masa depan) di folder `knowledge/` pada VPS. Folder ini ada di `.gitignore` agar dokumen internal tidak ikut masuk Git.
+
+- Bot hanya menyisipkan **bagian (section) yang relevan** berdasarkan nama grup & isi pesan (maks. ~3200 karakter ≈ ~800 token). Chat biasa/di luar topik mengirim **0 token docs tambahan**.
+- Dokumen teknis/API (`*api-guide*`, `BEDSHERO_PMS.md`) hanya disertakan jika pesan menyebut kata teknis seperti `api`, `endpoint`, `500`, `401`, `404`, `webhook`, atau `json`.
+
+```bash
+# Di VPS
+mkdir -p ~/wa-work-watcher/knowledge
+chmod 700 ~/wa-work-watcher/knowledge
+
+# Dari laptop (PowerShell), upload file .md Bedshero
+scp "C:\Users\Hinoarashi\Documents\Me\Work\Djitugo\BEDSHERO_PMS.md" "C:\Users\Hinoarashi\Documents\Me\Work\Djitugo\docs\*.md" kruzz@<IP_VPS>:/home/kruzz/wa-work-watcher/knowledge/
+
+# Kunci permission di VPS & restart
+chmod 600 ~/wa-work-watcher/knowledge/*.md
+```
+
+*(Untuk menambah sistem baru nanti, cukup taruh file `<nama-sistem>.md` baru di `knowledge/` lalu restart bot — nol ubah kode.)*
+
+---
+
+## 6. Ganti Provider AI (DeepSeek → Gemini)
 
 Cukup ubah 3 baris di `.env` lalu `sudo systemctl restart wa-watcher` (nol ubah kode):
 
@@ -107,7 +130,7 @@ AI_MODEL=gemini-2.5-flash
 
 ---
 
-## 6. Testing & Build Lokal
+## 7. Testing & Build Lokal
 
 ```bash
 npm test

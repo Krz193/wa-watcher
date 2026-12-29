@@ -38,9 +38,36 @@ describe("TelegramNotifier", () => {
     await notifier.sendUrgent(makeItem(1));
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.parse_mode, "HTML");
-    assert.ok(sent[0]?.text.includes("Grup &lt;1&gt;"));
-    assert.ok(sent[0]?.text.includes("Budi &amp; Ani"));
+    assert.ok(sent[0]?.text.includes("Grup: <b>Grup &lt;1&gt;</b>"));
+    assert.ok(sent[0]?.text.includes("Dari: Budi &amp; Ani"));
+    assert.ok(sent[0]?.text.includes("<b>Ringkasan</b>"));
+    assert.ok(sent[0]?.text.includes("<b>Solusi</b>"));
     assert.ok(sent[0]?.text.includes("<code>Siap, dicek &lt;sekarang&gt; &amp; kabari lagi.</code>"));
+  });
+
+  it("omits duplicate Grup label on 1-on-1 DM chats", async () => {
+    const sent: string[] = [];
+    const mockFetch: typeof fetch = async (_url, init) => {
+      sent.push((JSON.parse(String(init?.body)) as { text: string }).text);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const notifier = new TelegramNotifier({
+      botToken: "tok",
+      chatId: "123",
+      timezone: "Asia/Makassar",
+      fetchFn: mockFetch,
+    });
+
+    await notifier.sendUrgent({
+      ...makeItem(1),
+      chatId: "628123456@s.whatsapp.net",
+      chatName: "Budi",
+      senderName: "Budi",
+    });
+
+    assert.equal(sent[0]?.includes("Grup:"), false);
+    assert.ok(sent[0]?.includes("Dari: <b>Budi</b>"));
   });
 
   it("chunks long digest messages under Telegram 4096-character limit", async () => {

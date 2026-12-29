@@ -21,34 +21,47 @@ function escapeHtml(value: string): string {
 
 function formatEntryBlock(item: DigestItem, timezone: string): string {
   const timeStr = formatLocalTime(item.messageTimestamp, timezone);
-  const replyBadge = item.needsReply ? " • ↩️ Perlu dibalas" : "";
-  const lines = [
-    `<b>${escapeHtml(item.chatName)}</b> — ${escapeHtml(item.senderName)} (${escapeHtml(timeStr)} WITA)${replyBadge}`,
-    `📝 ${escapeHtml(item.summary)}`,
+  const replyBadge = item.needsReply ? " • Perlu dibalas" : "";
+  const isGroup =
+    item.chatId.endsWith("@g.us") || item.chatName.trim() !== item.senderName.trim();
+
+  const metaLines = isGroup
+    ? [
+        `Grup: <b>${escapeHtml(item.chatName)}</b>`,
+        `Dari: ${escapeHtml(item.senderName)} • ${escapeHtml(timeStr)} WITA${replyBadge}`,
+      ]
+    : [`Dari: <b>${escapeHtml(item.senderName)}</b> • ${escapeHtml(timeStr)} WITA${replyBadge}`];
+
+  const sections = [
+    metaLines.join("\n"),
+    `<b>Ringkasan</b>\n${escapeHtml(item.summary)}`,
   ];
 
   if (item.imageNote) {
-    lines.push(`🖼 <i>${escapeHtml(item.imageNote)}</i>`);
+    sections.push(`<b>Gambar</b>\n<i>${escapeHtml(item.imageNote)}</i>`);
   }
   if (item.needsManualCheck) {
-    lines.push(`⚠️ <i>Perlu cek manual di WhatsApp</i>`);
+    sections.push(`<b>Catatan</b>\n⚠️ <i>Perlu cek manual di WhatsApp</i>`);
   }
   if (item.suggestedAction) {
-    lines.push(`💡 <b>Solusi:</b> ${escapeHtml(item.suggestedAction)}`);
+    sections.push(`<b>Solusi</b>\n${escapeHtml(item.suggestedAction)}`);
   }
   if (item.replyDraft) {
-    lines.push(`💬 <b>Draft balasan (tap untuk copy):</b>\n<code>${escapeHtml(item.replyDraft)}</code>`);
+    sections.push(
+      `<b>Draft balasan</b> <i>(tap untuk copy)</i>\n<code>${escapeHtml(item.replyDraft)}</code>`,
+    );
   }
 
-  return lines.join("\n");
+  return sections.join("\n\n");
 }
 
-function chunkBlocks(header: string, blocks: string[]): string[] {
+function chunkBlocks(header: string, blocks: string[], separator: string = "\n\n"): string[] {
   const chunks: string[] = [];
   let current = header;
 
   for (const block of blocks) {
-    const candidate = `${current}\n\n${block}`;
+    const joiner = current === header ? "\n\n" : separator;
+    const candidate = `${current}${joiner}${block}`;
     if (candidate.length <= TELEGRAM_MAX_CHARS) {
       current = candidate;
       continue;
@@ -87,16 +100,16 @@ export class TelegramNotifier {
   }
 
   async sendUrgent(item: DigestItem): Promise<void> {
-    const header = "🚨 <b>URGENT — WhatsApp Kerja</b>";
-    const text = `${header}\n\n${formatEntryBlock(item, this.options.timezone)}`;
+    const header = "🚨 <b>URGENT</b>";
+    const text = `${header}\n${formatEntryBlock(item, this.options.timezone)}`;
     await this.sendHtml(text);
   }
 
   async sendDigest(items: DigestItem[]): Promise<void> {
     if (items.length === 0) return;
-    const header = `📋 <b>Digest WA Kerja (${items.length} pesan)</b>`;
+    const header = `📋 <b>DIGEST KERJA</b> (${items.length} pesan)`;
     const blocks = items.map((item) => formatEntryBlock(item, this.options.timezone));
-    const chunks = chunkBlocks(header, blocks);
+    const chunks = chunkBlocks(header, blocks, "\n\n──────────\n\n");
     for (const chunk of chunks) {
       await this.sendHtml(chunk);
     }

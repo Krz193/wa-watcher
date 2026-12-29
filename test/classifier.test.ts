@@ -50,6 +50,7 @@ describe("classifier", () => {
         messages: sampleMessages,
         image: { buffer: Buffer.from("fake-image"), mimeType: "image/png" },
         urgentKeywordHit: false,
+        knowledgeSnippet: "Aturan inti Bedshero: gunakan Update by Date.",
       },
       {
         baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -67,6 +68,9 @@ describe("classifier", () => {
     const messages = (capturedBody as { messages: Array<{ role: string; content: unknown }> } | null)?.messages;
     assert.equal(messages?.[1]?.role, "user");
     assert.equal(Array.isArray(messages?.[1]?.content), true);
+    const userParts = messages?.[1]?.content as Array<{ type: string; text?: string }>;
+    assert.ok(userParts[0]?.text?.includes("Update by Date"));
+    assert.equal(String(messages?.[0]?.content).includes("Update by Date"), false);
 
     assert.equal(result.is_work, true);
     assert.equal(result.urgency, "urgent");

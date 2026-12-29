@@ -17,6 +17,8 @@ export interface ClassifyInput {
   image?: IncomingImage;
   urgentKeywordHit: boolean;
   imageNeedsManualCheck?: boolean;
+  /** Optional concise internal docs snippet matched for this chat/message. */
+  knowledgeSnippet?: string;
 }
 
 type OpenAiContentPart =
@@ -73,7 +75,7 @@ export function parseClassificationResult(
   const urgency = parsed.urgency as Urgency;
   const isWork = parsed.is_work;
   const needsReply = parsed.needs_reply;
-  const imageNote = clampString(parsed.image_note, 220);
+  const imageNote = clampString(parsed.image_note, 350);
 
   const shouldIncludeAction = isWork && urgency !== "ignore";
   const suggestedAction = shouldIncludeAction
@@ -146,6 +148,9 @@ export async function classifyConversation(
     input.urgentKeywordHit ? "Catatan sistem: pesan terbaru memicu keyword kritis." : "",
     input.imageNeedsManualCheck
       ? "Catatan sistem: ada gambar yang tidak diunduh/dianalisis oleh vision."
+      : "",
+    input.knowledgeSnippet
+      ? `Referensi dokumen internal (gunakan hanya jika relevan dengan masalah di chat; jangan bocorkan kredensial/API key):\n${input.knowledgeSnippet}`
       : "",
     "Konteks percakapan terakhir (lama -> baru):",
     contextLines.length > 0 ? contextLines.join("\n") : "- (kosong)",

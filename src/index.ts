@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { classifyConversation } from "./classifier.js";
+import { loadKnowledgeBase, selectRelevantKnowledge } from "./knowledge.js";
 import {
   hasUrgentKeyword,
   isDigestWindowOpen,
@@ -44,6 +45,7 @@ async function main(): Promise<void> {
   const configPath = process.env.CONFIG_PATH?.trim() || "./config.json";
   const dbPath = process.env.DB_PATH?.trim() || "./data/watcher.db";
   const authDir = process.env.AUTH_DIR?.trim() || "./auth_info";
+  const knowledgeDir = process.env.KNOWLEDGE_DIR?.trim() || "./knowledge";
 
   const config = loadConfig(configPath);
   const enableVision = parseBoolEnv("ENABLE_VISION", true);
@@ -68,6 +70,13 @@ async function main(): Promise<void> {
 
   const store = new Store(dbPath);
   store.prune(config.bufferMaxPerChat, config.retentionDays);
+
+  const knowledgeBase = loadKnowledgeBase(knowledgeDir);
+  if (knowledgeBase.fileCount > 0) {
+    console.log(
+      `[KNOWLEDGE] Memuat ${knowledgeBase.fileCount} file docs (${knowledgeBase.sections.length} section) dari ${knowledgeDir}.`,
+    );
+  }
 
   const telegram = new TelegramNotifier({
     botToken: telegramBotToken,
@@ -145,6 +154,11 @@ async function main(): Promise<void> {
       }
 
       const context = store.getRecentMessages(chatId, config.contextLimit);
+      const knowledgeSnippet = selectRelevantKnowledge(
+        knowledgeBase,
+        state.chatName,
+        context.filter((m) => !m.fromMe).map((m) => m.text),
+      );
       const result = await classifyConversation(
         {
           chatName: state.chatName,
@@ -152,6 +166,7 @@ async function main(): Promise<void> {
           image,
           urgentKeywordHit: state.urgentKeywordHit,
           imageNeedsManualCheck: state.imageNeedsManualCheck,
+          knowledgeSnippet: knowledgeSnippet || undefined,
         },
         {
           baseUrl: aiBaseUrl,
