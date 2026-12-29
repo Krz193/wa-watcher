@@ -1,5 +1,6 @@
 # wa-work-watcher
 
+[![CI](https://github.com/Krz193/wa-watcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Krz193/wa-watcher/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A520-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![WhatsApp](https://img.shields.io/badge/Baileys-v7%20Read--Only-25D366?logo=whatsapp&logoColor=white)](https://github.com/WhiskeySockets/Baileys)
