@@ -30,6 +30,8 @@ export interface WaSourceOptions {
   showQr: boolean;
   shouldProcessChat: (chatId: string, altChatId?: string) => boolean;
   onMessage: (msg: IncomingMessage) => Promise<void> | void;
+  /** Called strictly with text/metadata only (no media download) for non-whitelisted incoming chats. */
+  onNonWhitelistedMessage?: (msg: Omit<IncomingMessage, "image">) => Promise<void> | void;
   onDisconnectAlert?: (message: string) => Promise<void> | void;
 }
 
@@ -378,15 +380,33 @@ export class BaileysWaSource implements MessageSource {
       console.log(`[CHAT_ID] ${chatId}${altInfo} | ${chatName}`);
     }
 
-    if (!this.options.shouldProcessChat(chatId, altChatId)) {
-      return;
-    }
-
     const content = unwrapMessageContent(rawMsg.message);
     if (!content) return;
 
     const payload = extractPayload(content);
     if (!payload) return;
+
+    const senderId = key.participant ?? (fromMe ? "me" : chatId);
+    const senderName = fromMe ? "Saya" : pushName || senderId;
+
+    if (!this.options.shouldProcessChat(chatId, altChatId)) {
+      if (!fromMe && this.options.onNonWhitelistedMessage) {
+        await this.options.onNonWhitelistedMessage({
+          id: key.id,
+          chatId,
+          altChatId,
+          chatName,
+          senderId,
+          senderName,
+          fromMe: false,
+          timestamp: toTimestampMs(rawMsg.messageTimestamp),
+          text: payload.text,
+          mediaType: payload.mediaType,
+          mediaFilename: payload.mediaFilename,
+        });
+      }
+      return;
+    }
 
     let image: IncomingImage | undefined;
     let imageNeedsManualCheck = false;
@@ -423,9 +443,6 @@ export class BaileysWaSource implements MessageSource {
         }
       }
     }
-
-    const senderId = key.participant ?? (fromMe ? "me" : chatId);
-    const senderName = fromMe ? "Saya" : pushName || senderId;
 
     await this.options.onMessage({
       id: key.id,

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  hasReviewKeyword,
   hasUrgentKeyword,
   isDigestWindowOpen,
+  isIgnoredSuggestion,
   isSensitiveMessage,
   isWhitelisted,
   resolveWhitelistedId,
+  saveConfigLists,
 } from "../src/filter.js";
 
 const baseConfig = {
@@ -73,5 +79,36 @@ describe("filter", () => {
     assert.equal(isDigestWindowOpen(new Date("2026-12-28T12:01:00+08:00"), splitConfig), false);
     assert.equal(isDigestWindowOpen(new Date("2026-12-28T12:59:00+08:00"), splitConfig), false);
     assert.equal(isDigestWindowOpen(new Date("2026-12-28T13:00:00+08:00"), splitConfig), true);
+  });
+
+  it("matches local review keywords, ignored list, and saves config lists safely", () => {
+    const reviewConfig = {
+      reviewKeywords: ["bedshero", "djitugo", "invoice"],
+      ignoredSuggestions: ["ignored@g.us"],
+    };
+    assert.equal(hasReviewKeyword(reviewConfig, "Kak mau tanya soal Bedshero"), true);
+    assert.equal(hasReviewKeyword(reviewConfig, "Besok makan bakso yuk"), false);
+    assert.equal(isIgnoredSuggestion(reviewConfig, "ignored@g.us"), true);
+    assert.equal(isIgnoredSuggestion(reviewConfig, "other@g.us"), false);
+
+    const dir = mkdtempSync(join(tmpdir(), "wa-cfg-"));
+    try {
+      const path = join(dir, "config.json");
+      writeFileSync(
+        path,
+        JSON.stringify({ timezone: "Asia/Makassar", whitelist: [], ignoredSuggestions: [] }),
+        "utf8",
+      );
+      saveConfigLists(path, {
+        whitelist: ["a@g.us", "a@g.us", "b@s.whatsapp.net"],
+        ignoredSuggestions: ["c@g.us"],
+      });
+      const updated = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+      assert.equal(updated.timezone, "Asia/Makassar");
+      assert.deepEqual(updated.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
+      assert.deepEqual(updated.ignoredSuggestions, ["c@g.us"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

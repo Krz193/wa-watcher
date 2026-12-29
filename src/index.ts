@@ -2,11 +2,14 @@ import "dotenv/config";
 import { classifyConversation } from "./classifier.js";
 import { loadKnowledgeBase, selectRelevantKnowledge } from "./knowledge.js";
 import {
+  hasReviewKeyword,
   hasUrgentKeyword,
   isDigestWindowOpen,
+  isIgnoredSuggestion,
   isSensitiveMessage,
   loadConfig,
   resolveWhitelistedId,
+  saveConfigLists,
 } from "./filter.js";
 import { Store } from "./store.js";
 import { TelegramNotifier } from "./telegram.js";
@@ -88,6 +91,8 @@ async function main(): Promise<void> {
   const debounceTimers = new Map<string, NodeJS.Timeout>();
   const activeRuns = new Map<string, Promise<void>>();
   const rerunRequested = new Set<string>();
+  const reviewCooldowns = new Map<string, number>();
+  const REVIEW_COOLDOWN_MS = 6 * 60 * 60 * 1000;
   let lastDigestFlushMs = 0;
 
   function clearDebounce(chatId: string): void {
@@ -315,6 +320,57 @@ async function main(): Promise<void> {
     scheduleClassify(canonicalChatId, keywordHit);
   }
 
+  async function handleNonWhitelistedMessage(msg: Omit<IncomingMessage, "image">): Promise<void> {
+    if (isIgnoredSuggestion(config, msg.chatId, msg.altChatId)) return;
+    if (isSensitiveMessage(config, msg.text)) return;
+
+    const matchTarget = `${msg.chatName}\n${msg.text}`;
+    if (!hasReviewKeyword(config, matchTarget)) return;
+
+    const lastSent = reviewCooldowns.get(msg.chatId) ?? 0;
+    if (Date.now() - lastSent < REVIEW_COOLDOWN_MS) return;
+    reviewCooldowns.set(msg.chatId, Date.now());
+
+    try {
+      await telegram.sendReviewPrompt({
+        chatId: msg.chatId,
+        chatName: msg.chatName,
+        senderName: msg.senderName,
+        snippet: msg.text,
+        timestamp: msg.timestamp,
+      });
+      console.log(`[REVIEW] Saran whitelist dikirim untuk ${msg.chatId} (${msg.chatName}).`);
+    } catch (err) {
+      reviewCooldowns.delete(msg.chatId);
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn(`[REVIEW] Gagal kirim kartu review: ${reason}`);
+    }
+  }
+
+  async function handleWhitelistAction(
+    action: "add" | "ignore",
+    targetChatId: string,
+  ): Promise<string> {
+    if (action === "add") {
+      if (!config.whitelist.includes(targetChatId)) {
+        config.whitelist.push(targetChatId);
+      }
+      config.ignoredSuggestions = config.ignoredSuggestions.filter((id) => id !== targetChatId);
+      reviewCooldowns.delete(targetChatId);
+      saveConfigLists(configPath, config);
+      console.log(`[WHITELIST] Ditambahkan via Telegram: ${targetChatId}`);
+      return "✅ Ditambahkan ke whitelist";
+    }
+
+    if (!config.ignoredSuggestions.includes(targetChatId)) {
+      config.ignoredSuggestions.push(targetChatId);
+    }
+    reviewCooldowns.delete(targetChatId);
+    saveConfigLists(configPath, config);
+    console.log(`[WHITELIST] Diabaikan via Telegram: ${targetChatId}`);
+    return "🙈 Diabaikan";
+  }
+
   const waSource = new BaileysWaSource({
     authDir,
     enableVision,
@@ -325,8 +381,11 @@ async function main(): Promise<void> {
     shouldProcessChat: (chatId, altChatId) =>
       resolveWhitelistedId(config, chatId, altChatId) !== null,
     onMessage: handleIncomingMessage,
+    onNonWhitelistedMessage: handleNonWhitelistedMessage,
     onDisconnectAlert: (text) => telegram.sendSystemAlert(text),
   });
+
+  telegram.startCallbackPolling(handleWhitelistAction);
 
   const digestTimer = setInterval(() => {
     void flushDigestIfDue();
@@ -353,6 +412,7 @@ async function main(): Promise<void> {
     }
     debounceTimers.clear();
     pendingStates.clear();
+    telegram.stopCallbackPolling();
     await waSource.stop();
     store.close();
     process.exit(0);

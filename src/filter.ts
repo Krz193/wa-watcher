@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { AppConfig, TimeRange } from "./types.js";
 
 const WEEKDAY_TO_ISO: Record<string, number> = {
@@ -71,6 +71,10 @@ export function loadConfig(configPath: string): AppConfig {
     retentionDays: parsed.retentionDays ?? 7,
     maxImageBytes: parsed.maxImageBytes ?? 3 * 1024 * 1024,
     urgentKeywords: Array.isArray(parsed.urgentKeywords) ? parsed.urgentKeywords : [],
+    reviewKeywords: Array.isArray(parsed.reviewKeywords) ? parsed.reviewKeywords : [],
+    ignoredSuggestions: Array.isArray(parsed.ignoredSuggestions)
+      ? parsed.ignoredSuggestions.map((id) => id.trim()).filter(Boolean)
+      : [],
     sensitivePatterns: Array.isArray(parsed.sensitivePatterns) ? parsed.sensitivePatterns : [],
     workContext: typeof parsed.workContext === "string" ? parsed.workContext.trim() : undefined,
   };
@@ -134,6 +138,56 @@ export function hasUrgentKeyword(
     }
   }
   return false;
+}
+
+export function hasReviewKeyword(
+  config: Pick<AppConfig, "reviewKeywords">,
+  text: string,
+): boolean {
+  if (!text) return false;
+  for (const rawKeyword of config.reviewKeywords) {
+    const keyword = rawKeyword.trim();
+    if (!keyword) continue;
+    const regex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, "i");
+    if (regex.test(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isIgnoredSuggestion(
+  config: Pick<AppConfig, "ignoredSuggestions">,
+  chatId: string,
+  altChatId?: string,
+): boolean {
+  const ignored = new Set(config.ignoredSuggestions);
+  return ignored.has(chatId) || Boolean(altChatId && ignored.has(altChatId));
+}
+
+/**
+ * Atomically updates only `whitelist` and `ignoredSuggestions` in `config.json`
+ * while preserving other fields and keeping strict 0600 permissions.
+ */
+export function saveConfigLists(
+  configPath: string,
+  lists: Pick<AppConfig, "whitelist" | "ignoredSuggestions">,
+): void {
+  const raw = readFileSync(configPath, "utf8");
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  parsed.whitelist = Array.from(new Set(lists.whitelist.map((id) => id.trim()).filter(Boolean)));
+  parsed.ignoredSuggestions = Array.from(
+    new Set(lists.ignoredSuggestions.map((id) => id.trim()).filter(Boolean)),
+  );
+
+  const tmpPath = `${configPath}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(parsed, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  renameSync(tmpPath, configPath);
+  try {
+    chmodSync(configPath, 0o600);
+  } catch {
+    // Ignore chmod issues on platforms that do not enforce POSIX file modes.
+  }
 }
 
 /**

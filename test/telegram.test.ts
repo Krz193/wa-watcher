@@ -93,4 +93,76 @@ describe("TelegramNotifier", () => {
       assert.ok(chunk.length <= 4000);
     }
   });
+
+  it("sends review prompt with inline whitelist buttons and enforces owner auth on callbacks", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (url, init) => {
+      calls.push({
+        url: String(url),
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const notifier = new TelegramNotifier({
+      botToken: "tok",
+      chatId: "999",
+      timezone: "Asia/Makassar",
+      fetchFn: mockFetch,
+    });
+
+    await notifier.sendReviewPrompt({
+      chatId: "1203630001@g.us",
+      chatName: "Grup Klien Baru",
+      senderName: "Rina",
+      snippet: "Kak ini cara ubah harga di bedshero gimana?",
+      timestamp: Date.parse("2026-12-28T10:00:00+08:00"),
+    });
+
+    const markup = calls[0]?.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    assert.equal(markup.inline_keyboard[0]?.[0]?.callback_data, "wl:a:1203630001@g.us");
+    assert.equal(markup.inline_keyboard[0]?.[1]?.callback_data, "wl:i:1203630001@g.us");
+
+    // Unauthorized sender must be rejected without calling onAction.
+    let actionCalled = false;
+    const denied = await notifier.handleCallbackUpdate(
+      {
+        update_id: 1,
+        callback_query: {
+          id: "cb1",
+          from: { id: "111" },
+          data: "wl:a:1203630001@g.us",
+        },
+      },
+      async () => {
+        actionCalled = true;
+        return "ok";
+      },
+    );
+    assert.equal(denied, false);
+    assert.equal(actionCalled, false);
+
+    // Authorized owner triggers callback action and clears buttons.
+    let captured: { action: string; chatId: string } | null = null;
+    const allowed = await notifier.handleCallbackUpdate(
+      {
+        update_id: 2,
+        callback_query: {
+          id: "cb2",
+          from: { id: "999" },
+          data: "wl:a:1203630001@g.us",
+          message: { message_id: 42, chat: { id: "999" }, text: "PERLU REVIEW" },
+        },
+      },
+      async (action, chatId) => {
+        captured = { action, chatId };
+        return "✅ Ditambahkan ke whitelist";
+      },
+    );
+    assert.equal(allowed, true);
+    assert.deepEqual(captured, { action: "add", chatId: "1203630001@g.us" });
+    assert.ok(calls.some((c) => c.url.endsWith("/editMessageText")));
+  });
 });

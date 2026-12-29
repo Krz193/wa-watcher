@@ -3,7 +3,35 @@ import type { DigestItem } from "./types.js";
 
 const TELEGRAM_MAX_CHARS = 4000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const POLL_TIMEOUT_SEC = 20;
+const POLL_FETCH_TIMEOUT_MS = 30_000;
 const MAX_RETRIES = 2;
+
+export type WhitelistAction = "add" | "ignore";
+
+export interface ReviewPromptInput {
+  chatId: string;
+  chatName: string;
+  senderName: string;
+  snippet: string;
+  timestamp: number;
+}
+
+export interface TelegramCallbackQuery {
+  id: string;
+  from: { id: number | string };
+  data?: string;
+  message?: {
+    message_id: number;
+    chat: { id: number | string };
+    text?: string;
+  };
+}
+
+export interface TelegramUpdate {
+  update_id: number;
+  callback_query?: TelegramCallbackQuery;
+}
 
 export interface TelegramOptions {
   botToken: string;
@@ -93,6 +121,9 @@ function sleep(ms: number): Promise<void> {
 export class TelegramNotifier {
   private readonly options: TelegramOptions;
   private readonly fetchFn: typeof fetch;
+  private polling = false;
+  private pollAbort: AbortController | null = null;
+  private nextUpdateOffset = 0;
 
   constructor(options: TelegramOptions) {
     this.options = options;
@@ -125,7 +156,191 @@ export class TelegramNotifier {
     await this.sendHtml(`⚠️ <b>wa-work-watcher</b>\n${escapeHtml(message)}`);
   }
 
-  private async sendHtml(htmlText: string): Promise<void> {
+  async sendReviewPrompt(input: ReviewPromptInput): Promise<void> {
+    const addData = `wl:a:${input.chatId}`;
+    const ignoreData = `wl:i:${input.chatId}`;
+    const canAttachButtons =
+      Buffer.byteLength(addData, "utf8") <= 64 && Buffer.byteLength(ignoreData, "utf8") <= 64;
+
+    const timeStr = formatLocalTime(input.timestamp, this.options.timezone);
+    const isGroup =
+      input.chatId.endsWith("@g.us") || input.chatName.trim() !== input.senderName.trim();
+    const metaLines = isGroup
+      ? [
+          `Grup: <b>${escapeHtml(input.chatName)}</b>`,
+          `Dari: ${escapeHtml(input.senderName)} • ${escapeHtml(timeStr)} WITA`,
+        ]
+      : [`Dari: <b>${escapeHtml(input.senderName)}</b> • ${escapeHtml(timeStr)} WITA`];
+
+    const snippet =
+      input.snippet.length > 150 ? `${input.snippet.slice(0, 149)}…` : input.snippet;
+
+    const text = [
+      "👀 <b>PERLU REVIEW</b> (belum di whitelist)",
+      metaLines.join("\n"),
+      `<b>Cuplikan</b>\n${escapeHtml(snippet)}`,
+      `<i>ID: <code>${escapeHtml(input.chatId)}</code></i>`,
+    ].join("\n\n");
+
+    const replyMarkup = canAttachButtons
+      ? {
+          inline_keyboard: [
+            [
+              { text: "✅ Tambah Whitelist", callback_data: addData },
+              { text: "❌ Abaikan", callback_data: ignoreData },
+            ],
+          ],
+        }
+      : undefined;
+
+    await this.sendHtml(text, replyMarkup);
+  }
+
+  startCallbackPolling(
+    onAction: (action: WhitelistAction, targetChatId: string) => Promise<string>,
+  ): void {
+    if (this.polling) return;
+    this.polling = true;
+    void this.pollLoop(onAction);
+  }
+
+  stopCallbackPolling(): void {
+    this.polling = false;
+    this.pollAbort?.abort();
+    this.pollAbort = null;
+  }
+
+  /**
+   * Processes a single Telegram callback_query update with strict owner authorization.
+   * Exported for direct unit testing.
+   */
+  async handleCallbackUpdate(
+    update: TelegramUpdate,
+    onAction: (action: WhitelistAction, targetChatId: string) => Promise<string>,
+  ): Promise<boolean> {
+    const cb = update.callback_query;
+    if (!cb) return false;
+
+    // Strict owner guard: only accept button presses from the configured personal chat ID.
+    const senderId = String(cb.from?.id ?? "");
+    const messageChatId = cb.message?.chat?.id !== undefined ? String(cb.message.chat.id) : "";
+    if (senderId !== this.options.chatId || (messageChatId && messageChatId !== this.options.chatId)) {
+      await this.answerCallbackQuery(cb.id, "Tidak diizinkan.").catch(() => {});
+      return false;
+    }
+
+    const data = cb.data ?? "";
+    let action: WhitelistAction | null = null;
+    let targetChatId = "";
+    if (data.startsWith("wl:a:")) {
+      action = "add";
+      targetChatId = data.slice(5);
+    } else if (data.startsWith("wl:i:")) {
+      action = "ignore";
+      targetChatId = data.slice(5);
+    }
+
+    if (!action || !targetChatId) {
+      await this.answerCallbackQuery(cb.id, "Aksi tidak dikenali.").catch(() => {});
+      return false;
+    }
+
+    const statusText = await onAction(action, targetChatId);
+    await this.answerCallbackQuery(cb.id, statusText).catch(() => {});
+
+    if (cb.message) {
+      const original = cb.message.text ?? "";
+      const updatedText = `${escapeHtml(original)}\n\n<b>Status:</b> ${escapeHtml(statusText)}`;
+      await this.editMessageText(cb.message.chat.id, cb.message.message_id, updatedText).catch(
+        () => {},
+      );
+    }
+    return true;
+  }
+
+  private async pollLoop(
+    onAction: (action: WhitelistAction, targetChatId: string) => Promise<string>,
+  ): Promise<void> {
+    while (this.polling) {
+      const controller = new AbortController();
+      this.pollAbort = controller;
+      const timer = setTimeout(() => controller.abort(), POLL_FETCH_TIMEOUT_MS);
+
+      try {
+        const params = new URLSearchParams({
+          offset: String(this.nextUpdateOffset),
+          timeout: String(POLL_TIMEOUT_SEC),
+          allowed_updates: JSON.stringify(["callback_query"]),
+        });
+        const url = `https://api.telegram.org/bot${this.options.botToken}/getUpdates?${params.toString()}`;
+        const response = await this.fetchFn(url, { method: "GET", signal: controller.signal });
+        if (!response.ok) {
+          throw new Error(`getUpdates HTTP ${response.status}`);
+        }
+        const payload = (await response.json()) as {
+          ok?: boolean;
+          result?: TelegramUpdate[];
+        };
+        const updates = Array.isArray(payload.result) ? payload.result : [];
+        for (const update of updates) {
+          if (update.update_id >= this.nextUpdateOffset) {
+            this.nextUpdateOffset = update.update_id + 1;
+          }
+          await this.handleCallbackUpdate(update, onAction).catch((err) => {
+            const reason = err instanceof Error ? err.message : String(err);
+            console.error(`[TELEGRAM] Gagal memproses tombol: ${reason}`);
+          });
+        }
+      } catch (err) {
+        if (!this.polling) break;
+        const isAbort = err instanceof Error && err.name === "AbortError";
+        if (!isAbort) {
+          const reason = err instanceof Error ? err.message : String(err);
+          console.warn(`[TELEGRAM] Polling tombol error: ${reason}`);
+          await sleep(4_000);
+        }
+      } finally {
+        clearTimeout(timer);
+        if (this.pollAbort === controller) {
+          this.pollAbort = null;
+        }
+      }
+    }
+  }
+
+  private async answerCallbackQuery(callbackQueryId: string, text: string): Promise<void> {
+    const url = `https://api.telegram.org/bot${this.options.botToken}/answerCallbackQuery`;
+    await this.fetchFn(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callbackQueryId, text }),
+    });
+  }
+
+  private async editMessageText(
+    chatId: number | string,
+    messageId: number,
+    htmlText: string,
+  ): Promise<void> {
+    const url = `https://api.telegram.org/bot${this.options.botToken}/editMessageText`;
+    await this.fetchFn(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        message_id: messageId,
+        text: htmlText,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: [] },
+      }),
+    });
+  }
+
+  private async sendHtml(
+    htmlText: string,
+    replyMarkup?: Record<string, unknown>,
+  ): Promise<void> {
     const url = `https://api.telegram.org/bot${this.options.botToken}/sendMessage`;
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -141,6 +356,7 @@ export class TelegramNotifier {
             text: htmlText,
             parse_mode: "HTML",
             disable_web_page_preview: true,
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
           }),
           signal: controller.signal,
         });

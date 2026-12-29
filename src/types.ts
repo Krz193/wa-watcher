@@ -93,6 +93,10 @@ export interface AppConfig {
   retentionDays: number;
   maxImageBytes: number;
   urgentKeywords: string[];
+  /** Local-only keywords to suggest non-whitelisted chats for review (never sent to AI). */
+  reviewKeywords: string[];
+  /** Chat IDs dismissed via the Telegram "Abaikan" button. */
+  ignoredSuggestions: string[];
   sensitivePatterns: string[];
   workContext?: string;
 }

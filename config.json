@@ -30,6 +30,25 @@
     "prod down",
     "production error"
   ],
+  "reviewKeywords": [
+    "bedshero",
+    "beds hero",
+    "djitu",
+    "djitugo",
+    "djituhs",
+    "pms",
+    "channex",
+    "booking",
+    "invoice",
+    "billing",
+    "website",
+    "domain",
+    "hosting",
+    "login error",
+    "error 500",
+    "server down"
+  ],
+  "ignoredSuggestions": [],
   "sensitivePatterns": [
     "\\b(otp|kode\\s*(verifikasi|otp|keamanan)|verification\\s*code|one[- ]time\\s*password)\\b",
     "\\b(jangan\\s*berikan\\s*kode|do\\s*not\\s*share\\s*this\\s*code)\\b",
