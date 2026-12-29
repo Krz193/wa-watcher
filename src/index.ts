@@ -48,6 +48,7 @@ async function main(): Promise<void> {
   const config = loadConfig(configPath);
   const enableVision = parseBoolEnv("ENABLE_VISION", true);
   const logChatIds = parseBoolEnv("LOG_CHAT_IDS", false);
+  const listGroups = parseBoolEnv("LIST_GROUPS", false);
   const showQr = parseBoolEnv("SHOW_QR", false);
 
   const aiBaseUrl = requireEnv("AI_BASE_URL");
@@ -291,6 +292,7 @@ async function main(): Promise<void> {
     enableVision,
     maxImageBytes: config.maxImageBytes,
     logChatIds,
+    listGroups,
     showQr,
     shouldProcessChat: (chatId, altChatId) =>
       resolveWhitelistedId(config, chatId, altChatId) !== null,

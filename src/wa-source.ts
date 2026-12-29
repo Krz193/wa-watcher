@@ -26,6 +26,7 @@ export interface WaSourceOptions {
   enableVision: boolean;
   maxImageBytes: number;
   logChatIds: boolean;
+  listGroups?: boolean;
   showQr: boolean;
   shouldProcessChat: (chatId: string, altChatId?: string) => boolean;
   onMessage: (msg: IncomingMessage) => Promise<void> | void;
@@ -252,6 +253,9 @@ export class BaileysWaSource implements MessageSource {
       if (connection === "open") {
         this.reconnectAttempts = 0;
         console.log("[WA] Terhubung (strict read-only mode aktif).");
+        if (this.options.listGroups) {
+          await this.printParticipatingGroups(sock);
+        }
       }
 
       if (connection === "close") {
@@ -308,6 +312,27 @@ export class BaileysWaSource implements MessageSource {
         this.scheduleReconnect();
       });
     }, delay);
+  }
+
+  private async printParticipatingGroups(sock: ReturnType<typeof makeWASocket>): Promise<void> {
+    try {
+      const groups = await sock.groupFetchAllParticipating();
+      const entries = Object.values(groups)
+        .map((g) => ({ id: g.id, name: g.subject?.trim() || g.id }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      console.log(`[GROUP] Ditemukan ${entries.length} grup:`);
+      for (const entry of entries) {
+        this.groupNameCache.set(entry.id, {
+          name: entry.name,
+          expiresAt: Date.now() + GROUP_CACHE_TTL_MS,
+        });
+        console.log(`[GROUP] ${entry.id} | ${entry.name}`);
+      }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.warn(`[GROUP] Gagal mengambil daftar grup: ${reason}`);
+    }
   }
 
   private async resolveChatName(chatId: string, pushName?: string | null): Promise<string> {
