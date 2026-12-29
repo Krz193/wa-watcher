@@ -2,11 +2,14 @@
   "timezone": "Asia/Makassar",
   "whitelist": [],
   "workHours": {
-    "start": "09:00",
-    "end": "18:00",
+    "ranges": [
+      { "start": "09:00", "end": "12:00" },
+      { "start": "13:00", "end": "18:00" }
+    ],
     "days": [1, 2, 3, 4, 5]
   },
   "urgentRespectsWorkHours": false,
+  "normalRealtimeInWorkHours": true,
   "debounceSeconds": 45,
   "digestIntervalMinutes": 10,
   "contextLimit": 10,

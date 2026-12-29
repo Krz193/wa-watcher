@@ -207,9 +207,11 @@ async function main(): Promise<void> {
         createdAt: Date.now(),
       };
 
+      const inWorkHours = isDigestWindowOpen(new Date(), config);
       const canSendUrgentNow =
-        result.urgency === "urgent" &&
-        (!config.urgentRespectsWorkHours || isDigestWindowOpen(new Date(), config));
+        result.urgency === "urgent" && (!config.urgentRespectsWorkHours || inWorkHours);
+      const canSendNormalRealtime =
+        result.urgency === "normal" && config.normalRealtimeInWorkHours && inWorkHours;
 
       if (canSendUrgentNow) {
         try {
@@ -217,6 +219,17 @@ async function main(): Promise<void> {
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           console.error(`[TELEGRAM] Gagal kirim alert urgent, masuk antrian digest: ${reason}`);
+          store.enqueueDigest(alertItem);
+        }
+        return;
+      }
+
+      if (canSendNormalRealtime) {
+        try {
+          await telegram.sendWorkAlert(alertItem);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          console.error(`[TELEGRAM] Gagal kirim alert kerja, masuk antrian digest: ${reason}`);
           store.enqueueDigest(alertItem);
         }
         return;

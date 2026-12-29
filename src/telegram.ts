@@ -105,6 +105,12 @@ export class TelegramNotifier {
     await this.sendHtml(text);
   }
 
+  async sendWorkAlert(item: DigestItem): Promise<void> {
+    const header = "📌 <b>KERJA</b>";
+    const text = `${header}\n${formatEntryBlock(item, this.options.timezone)}`;
+    await this.sendHtml(text);
+  }
+
   async sendDigest(items: DigestItem[]): Promise<void> {
     if (items.length === 0) return;
     const header = `📋 <b>DIGEST KERJA</b> (${items.length} pesan)`;

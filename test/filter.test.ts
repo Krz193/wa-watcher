@@ -57,5 +57,21 @@ describe("filter", () => {
     // Friday 18:00 WITA (UTC 10:00) open, 18:01 queued
     assert.equal(isDigestWindowOpen(new Date("2026-12-25T10:00:00Z"), baseConfig), true);
     assert.equal(isDigestWindowOpen(new Date("2026-12-25T10:01:00Z"), baseConfig), false);
+
+    // Split ranges with lunch break (09:00-12:00, 13:00-18:00 WITA)
+    const splitConfig = {
+      ...baseConfig,
+      workHours: {
+        ranges: [
+          { start: "09:00", end: "12:00" },
+          { start: "13:00", end: "18:00" },
+        ],
+        days: [1, 2, 3, 4, 5],
+      },
+    };
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T12:00:00+08:00"), splitConfig), true);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T12:01:00+08:00"), splitConfig), false);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T12:59:00+08:00"), splitConfig), false);
+    assert.equal(isDigestWindowOpen(new Date("2026-12-28T13:00:00+08:00"), splitConfig), true);
   });
 });

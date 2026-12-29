@@ -62,11 +62,19 @@ export interface DigestItem {
   createdAt: number;
 }
 
-export interface WorkHoursConfig {
+export interface TimeRange {
   /** 24-hour HH:MM format in configured timezone (e.g. "09:00"). */
   start: string;
-  /** 24-hour HH:MM format in configured timezone (e.g. "18:00"). */
+  /** 24-hour HH:MM format in configured timezone (e.g. "12:00"). */
   end: string;
+}
+
+export interface WorkHoursConfig {
+  /** Legacy single range (optional when `ranges` is provided). */
+  start?: string;
+  end?: string;
+  /** Multiple daily active ranges, e.g. morning and afternoon sessions. */
+  ranges?: TimeRange[];
   /** ISO weekdays: 1 = Monday ... 7 = Sunday. */
   days: number[];
 }
@@ -76,6 +84,8 @@ export interface AppConfig {
   whitelist: string[];
   workHours: WorkHoursConfig;
   urgentRespectsWorkHours: boolean;
+  /** When true, `normal` work alerts are sent right after debounce during active work hours. */
+  normalRealtimeInWorkHours: boolean;
   debounceSeconds: number;
   digestIntervalMinutes: number;
   contextLimit: number;

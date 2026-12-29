@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { AppConfig } from "./types.js";
+import type { AppConfig, TimeRange } from "./types.js";
 
 const WEEKDAY_TO_ISO: Record<string, number> = {
   Mon: 1,
@@ -28,6 +28,16 @@ function escapeRegExp(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function resolveRanges(workHours: AppConfig["workHours"]): TimeRange[] {
+  if (Array.isArray(workHours.ranges) && workHours.ranges.length > 0) {
+    return workHours.ranges;
+  }
+  if (workHours.start && workHours.end) {
+    return [{ start: workHours.start, end: workHours.end }];
+  }
+  throw new Error("workHours must define either ranges[] or start/end");
+}
+
 export function loadConfig(configPath: string): AppConfig {
   const raw = readFileSync(configPath, "utf8");
   const parsed = JSON.parse(raw) as Partial<AppConfig>;
@@ -36,21 +46,24 @@ export function loadConfig(configPath: string): AppConfig {
     throw new Error(`Invalid config at ${configPath}: timezone, whitelist, and workHours are required`);
   }
 
-  // Validate time format early at startup.
-  parseHhMm(parsed.workHours.start);
-  parseHhMm(parsed.workHours.end);
+  // Validate all configured time ranges early at startup.
+  const ranges = resolveRanges(parsed.workHours);
+  for (const range of ranges) {
+    parseHhMm(range.start);
+    parseHhMm(range.end);
+  }
 
   return {
     timezone: parsed.timezone,
     whitelist: parsed.whitelist.map((id) => id.trim()).filter(Boolean),
     workHours: {
-      start: parsed.workHours.start,
-      end: parsed.workHours.end,
+      ranges,
       days: Array.isArray(parsed.workHours.days) && parsed.workHours.days.length > 0
         ? parsed.workHours.days
         : [1, 2, 3, 4, 5],
     },
     urgentRespectsWorkHours: Boolean(parsed.urgentRespectsWorkHours),
+    normalRealtimeInWorkHours: parsed.normalRealtimeInWorkHours ?? true,
     debounceSeconds: parsed.debounceSeconds ?? 45,
     digestIntervalMinutes: parsed.digestIntervalMinutes ?? 10,
     contextLimit: parsed.contextLimit ?? 10,
@@ -155,13 +168,16 @@ export function isDigestWindowOpen(
   }
 
   const currentMinutes = Number(hourStr) * 60 + Number(minuteStr);
-  const startMinutes = parseHhMm(config.workHours.start);
-  const endMinutes = parseHhMm(config.workHours.end);
+  const ranges = resolveRanges(config.workHours);
 
-  if (startMinutes <= endMinutes) {
-    return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
-  }
-  return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+  return ranges.some((range) => {
+    const startMinutes = parseHhMm(range.start);
+    const endMinutes = parseHhMm(range.end);
+    if (startMinutes <= endMinutes) {
+      return currentMinutes >= startMinutes && currentMinutes <= endMinutes;
+    }
+    return currentMinutes >= startMinutes || currentMinutes <= endMinutes;
+  });
 }
 
 export function formatLocalTime(timestampMs: number, timezone: string): string {
