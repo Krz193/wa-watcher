@@ -46,7 +46,17 @@
     "hosting",
     "login error",
     "error 500",
-    "server down"
+    "server down",
+    "system only",
+    "sistem error",
+    "sistem down",
+    "cek sistem",
+    "akses sistem",
+    "login sistem",
+    "di sistem",
+    "sistem booking",
+    "sistem hotel",
+    "sistem villa"
   ],
   "ignoredSuggestions": [],
   "sensitivePatterns": [
@@ -55,5 +65,5 @@
     "\\b(mutasi\\s*rekening|saldo\\s*(awal|akhir)|no\\.?\\s*rek(ening)?|cvv|pin\\s*atm)\\b",
     "\\b(reset\\s*password|tautan\\s*verifikasi|magic\\s*link)\\b"
   ],
-  "workContext": "Tulis ringkasan, solusi, dan template balasan dalam Bahasa Indonesia yang santai-profesional, singkat, jelas, dan siap langsung copy-paste ke WhatsApp."
+  "workContext": "Tulis ringkasan, solusi, dan template balasan dalam Bahasa Indonesia yang santai-profesional, singkat, jelas, dan siap langsung copy-paste ke WhatsApp. Catatan domain: Bedshero menjual PMS (system only) ke klien, sehingga kata 'sistem' atau 'system' dari klien hotel/villa/hospitality umumnya merujuk ke Bedshero PMS."
 }

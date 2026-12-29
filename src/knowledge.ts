@@ -34,7 +34,7 @@ const TECH_QUERY_PATTERN =
   /\b(api|endpoint|webhook|json|http|500|401|403|404|curl|bearer|payload|response|schema|query\s*param|keyset|token\s*expired|stack\s*trace)\b/i;
 
 const BEDSHERO_TRIGGER_PATTERN =
-  /\b(bedshero|beds\s*hero|pms|channex|dynamic\s*pricing|dpm|rate\s*plan|stop\s*sell|avl|fo\s*cashier|housekeeping|month\s*close|billing\.bedshero|admin\.bedshero)\b/i;
+  /\b(bedshero|beds\s*hero|pms|system\s*only|sistem(nya)?|channex|dynamic\s*pricing|dpm|rate\s*plan|stop\s*sell|avl|fo\s*cashier|housekeeping|month\s*close|billing\.bedshero|admin\.bedshero)\b/i;
 
 const BEDSHERO_GUARDRAILS = [
   "Aturan inti Bedshero (rujukan internal):",

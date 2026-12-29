@@ -56,6 +56,15 @@ describe("knowledge loader", () => {
         assert.ok(snippet.includes("Aturan inti Bedshero"));
         assert.ok(snippet.includes("bedshero-pms-support-guide.md"));
         assert.equal(snippet.includes("bedshero-pms-api-guide.md"), false);
+
+        // System-only clients commonly say "sistem" instead of "Bedshero PMS".
+        const systemOnlySnippet = selectRelevantKnowledge(
+          kb,
+          "SYSTEM ONLY HOTEL PRIMA ASRI 153",
+          ["Kak di sistem harga belum berubah"],
+        );
+        assert.ok(systemOnlySnippet.includes("Aturan inti Bedshero"));
+        assert.ok(systemOnlySnippet.includes("bedshero-pms-support-guide.md"));
       },
     );
   });
