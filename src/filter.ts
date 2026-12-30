@@ -84,6 +84,9 @@ export function loadConfig(configPath: string): AppConfig {
       ? parsed.internalChats.map((id) => id.trim()).filter(Boolean)
       : [],
     followUpPatterns: Array.isArray(parsed.followUpPatterns) ? parsed.followUpPatterns : [],
+    mentionBypassKeywords: Array.isArray(parsed.mentionBypassKeywords)
+      ? parsed.mentionBypassKeywords.map((k) => k.trim()).filter(Boolean)
+      : [],
     followUpDays:
       typeof parsed.followUpDays === "number" && parsed.followUpDays > 0
         ? parsed.followUpDays
@@ -211,6 +214,49 @@ export interface WhitelistState {
   internalChats: string[];
   /** Optional private regex patterns for outgoing follow-ups (kept outside Git). */
   extraFollowUpPatterns?: string[];
+  /** Chat IDs that only trigger AI/Telegram when tagged, replied to, named, or matching bypass keywords. */
+  mentionOnlyChats?: string[];
+  /** Owner call names / aliases for mentionOnlyChats (kept outside Git). */
+  myAliases?: string[];
+  /** Additional narrow bypass keywords for mentionOnlyChats (kept outside Git). */
+  mentionBypassKeywords?: string[];
+}
+
+export function isMentionOnlyChat(
+  state: Pick<WhitelistState, "mentionOnlyChats">,
+  chatId: string,
+  altChatId?: string,
+): boolean {
+  const list = state.mentionOnlyChats ?? [];
+  if (list.length === 0) return false;
+  const set = new Set(list);
+  return set.has(chatId) || Boolean(altChatId && set.has(altChatId));
+}
+
+export function shouldTriggerMentionOnly(
+  text: string,
+  aliases: string[],
+  bypassKeywords: string[],
+): boolean {
+  if (!text) return false;
+  if (text.includes("[TAG_SAYA]") || text.includes("[REPLY_SAYA]")) {
+    return true;
+  }
+  for (const raw of aliases) {
+    const alias = raw.trim();
+    if (!alias) continue;
+    if (new RegExp(`\\b${escapeRegExp(alias)}\\b`, "i").test(text)) {
+      return true;
+    }
+  }
+  for (const raw of bypassKeywords) {
+    const kw = raw.trim();
+    if (!kw) continue;
+    if (new RegExp(`\\b${escapeRegExp(kw)}(?:nya)?\\b`, "i").test(text)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function normalizeIdList(items: unknown): string[] {
@@ -237,23 +283,35 @@ export function loadWhitelistState(
     const raw = readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw) as Partial<WhitelistState>;
     const extraFollowUpPatterns = normalizeIdList(parsed.extraFollowUpPatterns);
+    const mentionOnlyChats = normalizeIdList(parsed.mentionOnlyChats);
+    const myAliases = normalizeIdList(parsed.myAliases);
+    const mentionBypassKeywords = normalizeIdList(parsed.mentionBypassKeywords);
     return {
       state: {
         whitelist: normalizeIdList(parsed.whitelist),
         ignoredSuggestions: normalizeIdList(parsed.ignoredSuggestions),
         internalChats: normalizeIdList(parsed.internalChats),
         ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
+        ...(mentionOnlyChats.length > 0 ? { mentionOnlyChats } : {}),
+        ...(myAliases.length > 0 ? { myAliases } : {}),
+        ...(mentionBypassKeywords.length > 0 ? { mentionBypassKeywords } : {}),
       },
       migrated: false,
     };
   }
 
   const extraFollowUpPatterns = normalizeIdList(fallback.extraFollowUpPatterns);
+  const mentionOnlyChats = normalizeIdList(fallback.mentionOnlyChats);
+  const myAliases = normalizeIdList(fallback.myAliases);
+  const mentionBypassKeywords = normalizeIdList(fallback.mentionBypassKeywords);
   const state: WhitelistState = {
     whitelist: normalizeIdList(fallback.whitelist),
     ignoredSuggestions: normalizeIdList(fallback.ignoredSuggestions),
     internalChats: normalizeIdList(fallback.internalChats),
     ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
+    ...(mentionOnlyChats.length > 0 ? { mentionOnlyChats } : {}),
+    ...(myAliases.length > 0 ? { myAliases } : {}),
+    ...(mentionBypassKeywords.length > 0 ? { mentionBypassKeywords } : {}),
   };
   saveWhitelistState(filePath, state);
   return { state, migrated: true };
@@ -261,16 +319,22 @@ export function loadWhitelistState(
 
 /**
  * Atomically persists runtime whitelist state with strict 0600 permissions.
- * Leaves tracked `config.json` completely untouched and preserves `extraFollowUpPatterns`.
+ * Leaves tracked `config.json` completely untouched and preserves optional private lists.
  */
 export function saveWhitelistState(filePath: string, state: WhitelistState): void {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
   const extraFollowUpPatterns = normalizeIdList(state.extraFollowUpPatterns);
+  const mentionOnlyChats = normalizeIdList(state.mentionOnlyChats);
+  const myAliases = normalizeIdList(state.myAliases);
+  const mentionBypassKeywords = normalizeIdList(state.mentionBypassKeywords);
   const clean: WhitelistState = {
     whitelist: normalizeIdList(state.whitelist),
     ignoredSuggestions: normalizeIdList(state.ignoredSuggestions),
     internalChats: normalizeIdList(state.internalChats),
     ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
+    ...(mentionOnlyChats.length > 0 ? { mentionOnlyChats } : {}),
+    ...(myAliases.length > 0 ? { myAliases } : {}),
+    ...(mentionBypassKeywords.length > 0 ? { mentionBypassKeywords } : {}),
   };
   const tmpPath = `${filePath}.tmp`;
   writeFileSync(tmpPath, `${JSON.stringify(clean, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });

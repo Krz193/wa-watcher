@@ -9,6 +9,7 @@ import {
   isDigestWindowOpen,
   isIgnoredSuggestion,
   isInternalChat,
+  isMentionOnlyChat,
   isSensitiveMessage,
   isWhitelisted,
   loadConfig,
@@ -16,6 +17,7 @@ import {
   matchesFollowUpPattern,
   resolveWhitelistedId,
   saveWhitelistState,
+  shouldTriggerMentionOnly,
 } from "../src/filter.js";
 
 const baseConfig = {
@@ -115,14 +117,22 @@ describe("filter", () => {
         ignoredSuggestions: ["c@g.us"],
         internalChats: ["a@g.us"],
         extraFollowUpPatterns: ["tim\\s+website\\s+example"],
+        mentionOnlyChats: ["d@g.us"],
+        myAliases: ["budi"],
+        mentionBypassKeywords: ["bnl"],
       });
       const reloaded = loadWhitelistState(statePath, { whitelist: [], ignoredSuggestions: [] });
       assert.equal(reloaded.migrated, false);
       assert.deepEqual(reloaded.state.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
       assert.deepEqual(reloaded.state.ignoredSuggestions, ["c@g.us"]);
       assert.deepEqual(reloaded.state.extraFollowUpPatterns, ["tim\\s+website\\s+example"]);
+      assert.deepEqual(reloaded.state.mentionOnlyChats, ["d@g.us"]);
+      assert.deepEqual(reloaded.state.myAliases, ["budi"]);
+      assert.deepEqual(reloaded.state.mentionBypassKeywords, ["bnl"]);
       assert.equal(isInternalChat(reloaded.state, "a@g.us"), true);
       assert.equal(isInternalChat(reloaded.state, "b@s.whatsapp.net"), false);
+      assert.equal(isMentionOnlyChat(reloaded.state, "d@g.us"), true);
+      assert.equal(isMentionOnlyChat(reloaded.state, "a@g.us"), false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -165,5 +175,31 @@ describe("filter", () => {
       true,
     );
     assert.equal(matchesFollowUpPattern(config, "Oke siap nanti kabari ya"), false);
+
+    // Hybrid mentionOnlyChats gate
+    assert.equal(
+      shouldTriggerMentionOnly(
+        "Tolong analisis alasan klien termination untuk tim ecommerce",
+        ["budi"],
+        config.mentionBypassKeywords,
+      ),
+      false,
+    );
+    assert.equal(
+      shouldTriggerMentionOnly(
+        "Website masih mengarah ke booking engine lama",
+        ["budi"],
+        config.mentionBypassKeywords,
+      ),
+      true,
+    );
+    assert.equal(
+      shouldTriggerMentionOnly("[TAG_SAYA] cek laporan ini ya", ["budi"], config.mentionBypassKeywords),
+      true,
+    );
+    assert.equal(
+      shouldTriggerMentionOnly("Budi tolong bantu cek sebentar", ["budi"], config.mentionBypassKeywords),
+      true,
+    );
   });
 });
