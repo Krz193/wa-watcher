@@ -29,7 +29,12 @@
     "asap",
     "deadline hari ini",
     "prod down",
-    "production error"
+    "production error",
+    "double booking",
+    "overbooking",
+    "tidak bisa login",
+    "gak bisa login",
+    "ga bisa login"
   ],
   "reviewKeywords": [
     "bedshero",
@@ -39,7 +44,19 @@
     "djituhs",
     "pms",
     "channex",
+    "channel manager",
+    "rate plan",
+    "stop sell",
+    "paket harga",
+    "tipe kamar",
+    "mapping kamar",
     "booking",
+    "booking.com",
+    "agoda",
+    "traveloka",
+    "tiket.com",
+    "airbnb",
+    "remember device",
     "invoice",
     "billing",
     "website",
@@ -61,10 +78,11 @@
   ],
   "ignoredSuggestions": [],
   "sensitivePatterns": [
-    "\\b(otp|kode\\s*(verifikasi|otp|keamanan)|verification\\s*code|one[- ]time\\s*password)\\b",
+    "(otp|kode\\s*(verifikasi|otp|keamanan)|verification\\s*code|one[- ]time\\s*password)[^\\n]{0,40}\\b\\d{4,8}\\b",
+    "\\b\\d{4,8}\\b[^\\n]{0,30}(is your|adalah)\\s*(otp|kode|verification)",
     "\\b(jangan\\s*berikan\\s*kode|do\\s*not\\s*share\\s*this\\s*code)\\b",
     "\\b(mutasi\\s*rekening|saldo\\s*(awal|akhir)|no\\.?\\s*rek(ening)?|cvv|pin\\s*atm)\\b",
-    "\\b(reset\\s*password|tautan\\s*verifikasi|magic\\s*link)\\b"
+    "\\b(tautan\\s*verifikasi|magic\\s*link)\\b"
   ],
   "workContext": "Tulis ringkasan, solusi, dan template balasan dalam Bahasa Indonesia yang santai-profesional, singkat, jelas, dan siap langsung copy-paste ke WhatsApp. Catatan domain: Bedshero menjual PMS (system only) ke klien, sehingga kata 'sistem' atau 'system' dari klien hotel/villa/hospitality umumnya merujuk ke Bedshero PMS."
 }

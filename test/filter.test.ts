@@ -10,6 +10,7 @@ import {
   isIgnoredSuggestion,
   isSensitiveMessage,
   isWhitelisted,
+  loadConfig,
   loadWhitelistState,
   resolveWhitelistedId,
   saveWhitelistState,
@@ -114,5 +115,35 @@ describe("filter", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("blocks actual OTP codes in config.json while allowing 2FA/login support questions", () => {
+    const config = loadConfig("./config.json");
+
+    // Actual OTP / sensitive values must stay blocked
+    assert.equal(isSensitiveMessage(config, "Kode verifikasi kamu adalah 123456"), true);
+    assert.equal(isSensitiveMessage(config, "OTP login bank: 987654"), true);
+    assert.equal(isSensitiveMessage(config, "482910 is your verification code"), true);
+    assert.equal(isSensitiveMessage(config, "Jangan berikan kode ini ke siapa pun"), true);
+    assert.equal(isSensitiveMessage(config, "Tolong cek mutasi rekening bulan ini"), true);
+
+    // Support questions without a real OTP code must NOT be silently dropped
+    assert.equal(
+      isSensitiveMessage(config, "Kak kenapa pas login diminta kode verifikasi terus?"),
+      false,
+    );
+    assert.equal(
+      isSensitiveMessage(config, "Bisa bantu reset password akun properti kami?"),
+      false,
+    );
+    assert.equal(
+      isSensitiveMessage(config, "Opsi remember device untuk OTP tidak muncul"),
+      false,
+    );
+
+    // Tuned client keywords
+    assert.equal(hasUrgentKeyword(config, "Ada double booking di Booking.com!"), true);
+    assert.equal(hasUrgentKeyword(config, "Staf tidak bisa login ke sistem"), true);
+    assert.equal(hasReviewKeyword(config, "Mohon bantu stop sell di channel manager"), true);
   });
 });
