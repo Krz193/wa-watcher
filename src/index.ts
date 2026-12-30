@@ -62,6 +62,12 @@ async function main(): Promise<void> {
   config.whitelist = whitelistState.whitelist;
   config.ignoredSuggestions = whitelistState.ignoredSuggestions;
   config.internalChats = whitelistState.internalChats;
+  const extraFollowUpPatterns = whitelistState.extraFollowUpPatterns ?? [];
+  if (extraFollowUpPatterns.length > 0) {
+    config.followUpPatterns = Array.from(
+      new Set([...config.followUpPatterns, ...extraFollowUpPatterns]),
+    );
+  }
   if (migrated) {
     console.log(
       `[WHITELIST] Migrasi awal ke ${config.whitelistFile} (${config.whitelist.length} whitelist, ${config.ignoredSuggestions.length} diabaikan).`,
@@ -427,7 +433,12 @@ async function main(): Promise<void> {
       config.ignoredSuggestions = config.ignoredSuggestions.filter((id) => id !== targetChatId);
       store.deleteFollowUp(targetChatId);
       reviewCooldowns.delete(targetChatId);
-      saveWhitelistState(config.whitelistFile, config);
+      saveWhitelistState(config.whitelistFile, {
+        whitelist: config.whitelist,
+        ignoredSuggestions: config.ignoredSuggestions,
+        internalChats: config.internalChats,
+        extraFollowUpPatterns,
+      });
       if (action === "internal") {
         console.log(`[WHITELIST] Ditambahkan sebagai INTERNAL via Telegram: ${targetChatId}`);
         return "👥 Ditambahkan sebagai Internal Tim";
@@ -444,7 +455,12 @@ async function main(): Promise<void> {
       config.ignoredSuggestions.push(targetChatId);
     }
     reviewCooldowns.delete(targetChatId);
-    saveWhitelistState(config.whitelistFile, config);
+    saveWhitelistState(config.whitelistFile, {
+      whitelist: config.whitelist,
+      ignoredSuggestions: config.ignoredSuggestions,
+      internalChats: config.internalChats,
+      extraFollowUpPatterns,
+    });
     console.log(`[WHITELIST] Diabaikan via Telegram: ${targetChatId}`);
     return "🙈 Diabaikan";
   }

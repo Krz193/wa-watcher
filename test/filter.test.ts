@@ -114,11 +114,13 @@ describe("filter", () => {
         whitelist: ["a@g.us", "b@s.whatsapp.net"],
         ignoredSuggestions: ["c@g.us"],
         internalChats: ["a@g.us"],
+        extraFollowUpPatterns: ["tim\\s+website\\s+example"],
       });
       const reloaded = loadWhitelistState(statePath, { whitelist: [], ignoredSuggestions: [] });
       assert.equal(reloaded.migrated, false);
       assert.deepEqual(reloaded.state.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
       assert.deepEqual(reloaded.state.ignoredSuggestions, ["c@g.us"]);
+      assert.deepEqual(reloaded.state.extraFollowUpPatterns, ["tim\\s+website\\s+example"]);
       assert.equal(isInternalChat(reloaded.state, "a@g.us"), true);
       assert.equal(isInternalChat(reloaded.state, "b@s.whatsapp.net"), false);
     } finally {
