@@ -103,6 +103,10 @@ export interface AppConfig {
   ignoredSuggestions: string[];
   /** Chat IDs belonging to internal team discussions (not clients). */
   internalChats: string[];
+  /** Local-only regex patterns for outgoing (fromMe) follow-ups to auto-track temporarily. */
+  followUpPatterns: string[];
+  /** Days to keep an auto-tracked follow-up active before auto-expiring. */
+  followUpDays: number;
   sensitivePatterns: string[];
   workContext?: string;
 }

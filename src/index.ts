@@ -10,6 +10,7 @@ import {
   isSensitiveMessage,
   loadConfig,
   loadWhitelistState,
+  matchesFollowUpPattern,
   resolveWhitelistedId,
   saveWhitelistState,
 } from "./filter.js";
@@ -181,7 +182,13 @@ async function main(): Promise<void> {
       }
 
       const context = store.getRecentMessages(chatId, config.contextLimit);
-      const chatType = isInternalChat(config, chatId) ? "internal" : "client";
+      const isWhitelistedChat = resolveWhitelistedId(config, chatId) !== null;
+      const isFollowUpChat = !isWhitelistedChat && store.getActiveFollowUp(chatId) !== null;
+      const chatType = isInternalChat(config, chatId)
+        ? "internal"
+        : isFollowUpChat
+          ? "followup"
+          : "client";
       const knowledgeSnippet = selectRelevantKnowledge(
         knowledgeBase,
         state.chatName,
@@ -245,7 +252,11 @@ async function main(): Promise<void> {
 
       if (canSendUrgentNow) {
         try {
-          await telegram.sendUrgent(alertItem);
+          if (chatType === "followup") {
+            await telegram.sendFollowUpAlert(alertItem, true);
+          } else {
+            await telegram.sendUrgent(alertItem);
+          }
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           console.error(`[TELEGRAM] Gagal kirim alert urgent, masuk antrian digest: ${reason}`);
@@ -256,7 +267,11 @@ async function main(): Promise<void> {
 
       if (canSendNormalRealtime) {
         try {
-          await telegram.sendWorkAlert(alertItem);
+          if (chatType === "followup") {
+            await telegram.sendFollowUpAlert(alertItem, false);
+          } else {
+            await telegram.sendWorkAlert(alertItem);
+          }
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           console.error(`[TELEGRAM] Gagal kirim alert kerja, masuk antrian digest: ${reason}`);
@@ -298,7 +313,9 @@ async function main(): Promise<void> {
   }
 
   function handleIncomingMessage(msg: IncomingMessage): void {
-    const canonicalChatId = resolveWhitelistedId(config, msg.chatId, msg.altChatId);
+    const whitelistedId = resolveWhitelistedId(config, msg.chatId, msg.altChatId);
+    const activeFollowUp = whitelistedId ? null : store.getActiveFollowUp(msg.chatId, msg.altChatId);
+    const canonicalChatId = whitelistedId ?? activeFollowUp?.chatId ?? null;
     if (!canonicalChatId) return;
 
     if (isSensitiveMessage(config, msg.text)) {
@@ -346,8 +363,26 @@ async function main(): Promise<void> {
   }
 
   async function handleNonWhitelistedMessage(msg: Omit<IncomingMessage, "image">): Promise<void> {
-    if (isIgnoredSuggestion(config, msg.chatId, msg.altChatId)) return;
     if (isSensitiveMessage(config, msg.text)) return;
+
+    // Auto-track outgoing follow-up messages (e.g., domain/website renewal) temporarily.
+    if (msg.fromMe) {
+      if (!matchesFollowUpPattern(config, msg.text)) return;
+      const expiresAt = Date.now() + config.followUpDays * 24 * 60 * 60 * 1000;
+      store.upsertFollowUp({
+        chatId: msg.chatId,
+        altChatId: msg.altChatId,
+        chatName: msg.chatName,
+        expiresAt,
+      });
+      store.saveIncomingMessage(msg, msg.chatId);
+      console.log(
+        `[FOLLOWUP] Auto-track ${msg.chatId} (${msg.chatName}) selama ${config.followUpDays} hari.`,
+      );
+      return;
+    }
+
+    if (isIgnoredSuggestion(config, msg.chatId, msg.altChatId)) return;
 
     const matchTarget = `${msg.chatName}\n${msg.text}`;
     if (!hasReviewKeyword(config, matchTarget)) return;
@@ -373,10 +408,16 @@ async function main(): Promise<void> {
   }
 
   async function handleWhitelistAction(
-    action: "add" | "internal" | "ignore",
+    action: "add" | "internal" | "ignore" | "followup_done" | "followup_whitelist",
     targetChatId: string,
   ): Promise<string> {
-    if (action === "add" || action === "internal") {
+    if (action === "followup_done") {
+      store.deleteFollowUp(targetChatId);
+      console.log(`[FOLLOWUP] Ditandai selesai via Telegram: ${targetChatId}`);
+      return "✅ Follow-up selesai";
+    }
+
+    if (action === "add" || action === "internal" || action === "followup_whitelist") {
       if (!config.whitelist.includes(targetChatId)) {
         config.whitelist.push(targetChatId);
       }
@@ -384,11 +425,16 @@ async function main(): Promise<void> {
         config.internalChats.push(targetChatId);
       }
       config.ignoredSuggestions = config.ignoredSuggestions.filter((id) => id !== targetChatId);
+      store.deleteFollowUp(targetChatId);
       reviewCooldowns.delete(targetChatId);
       saveWhitelistState(config.whitelistFile, config);
       if (action === "internal") {
         console.log(`[WHITELIST] Ditambahkan sebagai INTERNAL via Telegram: ${targetChatId}`);
         return "👥 Ditambahkan sebagai Internal Tim";
+      }
+      if (action === "followup_whitelist") {
+        console.log(`[FOLLOWUP] Dipindahkan ke whitelist via Telegram: ${targetChatId}`);
+        return "✅ Dipindahkan ke whitelist";
       }
       console.log(`[WHITELIST] Ditambahkan via Telegram: ${targetChatId}`);
       return "✅ Ditambahkan ke whitelist";
@@ -411,7 +457,8 @@ async function main(): Promise<void> {
     listGroups,
     showQr,
     shouldProcessChat: (chatId, altChatId) =>
-      resolveWhitelistedId(config, chatId, altChatId) !== null,
+      resolveWhitelistedId(config, chatId, altChatId) !== null ||
+      store.getActiveFollowUp(chatId, altChatId) !== null,
     onMessage: handleIncomingMessage,
     onNonWhitelistedMessage: handleNonWhitelistedMessage,
     onDisconnectAlert: (text) => telegram.sendSystemAlert(text),

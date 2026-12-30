@@ -451,7 +451,7 @@ export class BaileysWaSource implements MessageSource {
     const senderName = fromMe ? "Saya" : pushName || senderId;
 
     if (!this.options.shouldProcessChat(chatId, altChatId)) {
-      if (!fromMe && this.options.onNonWhitelistedMessage) {
+      if (this.options.onNonWhitelistedMessage) {
         await this.options.onNonWhitelistedMessage({
           id: key.id,
           chatId,
@@ -459,7 +459,7 @@ export class BaileysWaSource implements MessageSource {
           chatName,
           senderId,
           senderName,
-          fromMe: false,
+          fromMe,
           timestamp: toTimestampMs(rawMsg.messageTimestamp),
           text,
           mediaType: payload.mediaType,

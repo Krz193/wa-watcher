@@ -123,4 +123,41 @@ describe("Store", () => {
       ["n3", "n4", "n5"],
     );
   });
+
+  it("tracks, matches altChatId, expires, deletes, and prunes follow-ups", () => {
+    store = new Store(":memory:");
+    const now = 1_700_000_000_000;
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    store.upsertFollowUp(
+      {
+        chatId: "client@lid",
+        altChatId: "628111222333@s.whatsapp.net",
+        chatName: "Klien Domain",
+        expiresAt: now + 14 * dayMs,
+      },
+      now,
+    );
+    store.upsertFollowUp(
+      {
+        chatId: "expired@s.whatsapp.net",
+        chatName: "Klien Lama",
+        expiresAt: now - 1000,
+      },
+      now,
+    );
+
+    assert.equal(store.getActiveFollowUp("client@lid", undefined, now)?.chatName, "Klien Domain");
+    assert.equal(
+      store.getActiveFollowUp("other@lid", "628111222333@s.whatsapp.net", now)?.chatId,
+      "client@lid",
+    );
+    assert.equal(store.getActiveFollowUp("expired@s.whatsapp.net", undefined, now), null);
+
+    store.prune(50, 7, now);
+    assert.equal(store.getActiveFollowUp("client@lid", undefined, now)?.chatName, "Klien Domain");
+
+    assert.equal(store.deleteFollowUp("client@lid"), 1);
+    assert.equal(store.getActiveFollowUp("client@lid", undefined, now), null);
+  });
 });

@@ -13,6 +13,7 @@ import {
   isWhitelisted,
   loadConfig,
   loadWhitelistState,
+  matchesFollowUpPattern,
   resolveWhitelistedId,
   saveWhitelistState,
 } from "../src/filter.js";
@@ -153,5 +154,14 @@ describe("filter", () => {
     assert.equal(hasUrgentKeyword(config, "Ada double booking di Booking.com!"), true);
     assert.equal(hasUrgentKeyword(config, "Staf tidak bisa login ke sistem"), true);
     assert.equal(hasReviewKeyword(config, "Mohon bantu stop sell di channel manager"), true);
+    assert.equal(
+      matchesFollowUpPattern(config, "Masa berlaku website contoh.com akan segera habis"),
+      true,
+    );
+    assert.equal(
+      matchesFollowUpPattern(config, "Apakah ingin perpanjangan domain tahun ini?"),
+      true,
+    );
+    assert.equal(matchesFollowUpPattern(config, "Oke siap nanti kabari ya"), false);
   });
 });

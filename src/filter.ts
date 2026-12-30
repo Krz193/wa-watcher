@@ -83,6 +83,11 @@ export function loadConfig(configPath: string): AppConfig {
     internalChats: Array.isArray(parsed.internalChats)
       ? parsed.internalChats.map((id) => id.trim()).filter(Boolean)
       : [],
+    followUpPatterns: Array.isArray(parsed.followUpPatterns) ? parsed.followUpPatterns : [],
+    followUpDays:
+      typeof parsed.followUpDays === "number" && parsed.followUpDays > 0
+        ? parsed.followUpDays
+        : 14,
     sensitivePatterns: Array.isArray(parsed.sensitivePatterns) ? parsed.sensitivePatterns : [],
     workContext: typeof parsed.workContext === "string" ? parsed.workContext.trim() : undefined,
   };
@@ -160,6 +165,23 @@ export function hasReviewKeyword(
     const regex = new RegExp(`\\b${escapeRegExp(keyword)}(?:nya|ku|mu|an)?\\b`, "i");
     if (regex.test(text)) {
       return true;
+    }
+  }
+  return false;
+}
+
+export function matchesFollowUpPattern(
+  config: Pick<AppConfig, "followUpPatterns">,
+  text: string,
+): boolean {
+  if (!text) return false;
+  for (const pattern of config.followUpPatterns) {
+    try {
+      if (new RegExp(pattern, "i").test(text)) {
+        return true;
+      }
+    } catch {
+      // Skip malformed regex entry rather than crashing the watcher.
     }
   }
   return false;

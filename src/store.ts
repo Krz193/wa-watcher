@@ -3,6 +3,22 @@ import { dirname } from "node:path";
 import Database from "better-sqlite3";
 import type { ChatType, DigestItem, IncomingMessage, StoredMessage, Urgency } from "./types.js";
 
+export interface FollowUpEntry {
+  chatId: string;
+  altChatId?: string;
+  chatName: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+interface FollowUpRow {
+  chat_id: string;
+  alt_chat_id: string | null;
+  chat_name: string;
+  expires_at: number;
+  created_at: number;
+}
+
 interface MessageRow {
   id: string;
   chat_id: string;
@@ -77,6 +93,17 @@ export class Store {
 
       CREATE INDEX IF NOT EXISTS idx_digest_pending
         ON digest_queue (sent_at, created_at);
+
+      CREATE TABLE IF NOT EXISTS followups (
+        chat_id TEXT PRIMARY KEY,
+        alt_chat_id TEXT,
+        chat_name TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_followups_expires
+        ON followups (expires_at);
     `);
 
     // Safe additive migration for pre-existing watcher.db files.
@@ -218,6 +245,71 @@ export class Store {
     return stmt.run(chatId).changes;
   }
 
+  upsertFollowUp(
+    input: { chatId: string; altChatId?: string; chatName: string; expiresAt: number },
+    nowMs: number = Date.now(),
+  ): void {
+    const stmt = this.db.prepare(`
+      INSERT INTO followups (chat_id, alt_chat_id, chat_name, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(chat_id) DO UPDATE SET
+        alt_chat_id = COALESCE(excluded.alt_chat_id, followups.alt_chat_id),
+        chat_name = excluded.chat_name,
+        expires_at = excluded.expires_at
+    `);
+    stmt.run(input.chatId, input.altChatId ?? null, input.chatName, input.expiresAt, nowMs);
+  }
+
+  getActiveFollowUp(
+    chatId: string,
+    altChatId?: string,
+    nowMs: number = Date.now(),
+  ): FollowUpEntry | null {
+    const stmt = altChatId
+      ? this.db.prepare(`
+          SELECT chat_id, alt_chat_id, chat_name, expires_at, created_at
+          FROM followups
+          WHERE (chat_id = ? OR alt_chat_id = ? OR chat_id = ? OR alt_chat_id = ?)
+            AND expires_at > ?
+          ORDER BY expires_at DESC
+          LIMIT 1
+        `)
+      : this.db.prepare(`
+          SELECT chat_id, alt_chat_id, chat_name, expires_at, created_at
+          FROM followups
+          WHERE (chat_id = ? OR alt_chat_id = ?)
+            AND expires_at > ?
+          ORDER BY expires_at DESC
+          LIMIT 1
+        `);
+
+    const row = (
+      altChatId
+        ? stmt.get(chatId, chatId, altChatId, altChatId, nowMs)
+        : stmt.get(chatId, chatId, nowMs)
+    ) as FollowUpRow | undefined;
+
+    if (!row) return null;
+    return {
+      chatId: row.chat_id,
+      altChatId: row.alt_chat_id ?? undefined,
+      chatName: row.chat_name,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+    };
+  }
+
+  deleteFollowUp(chatId: string, altChatId?: string): number {
+    if (altChatId) {
+      return this.db
+        .prepare(`DELETE FROM followups WHERE chat_id = ? OR alt_chat_id = ? OR chat_id = ? OR alt_chat_id = ?`)
+        .run(chatId, chatId, altChatId, altChatId).changes;
+    }
+    return this.db
+      .prepare(`DELETE FROM followups WHERE chat_id = ? OR alt_chat_id = ?`)
+      .run(chatId, chatId).changes;
+  }
+
   prune(maxPerChat: number, retentionDays: number, nowMs: number = Date.now()): void {
     const cutoff = nowMs - retentionDays * 24 * 60 * 60 * 1000;
 
@@ -242,6 +334,7 @@ export class Store {
       }
 
       this.db.prepare(`DELETE FROM digest_queue WHERE sent_at IS NOT NULL AND sent_at < ?`).run(cutoff);
+      this.db.prepare(`DELETE FROM followups WHERE expires_at < ?`).run(nowMs);
     });
 
     tx();
