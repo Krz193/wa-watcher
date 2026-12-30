@@ -209,6 +209,8 @@ export interface WhitelistState {
   whitelist: string[];
   ignoredSuggestions: string[];
   internalChats: string[];
+  /** Optional private regex patterns for outgoing follow-ups (kept outside Git). */
+  extraFollowUpPatterns?: string[];
 }
 
 function normalizeIdList(items: unknown): string[] {
@@ -234,35 +236,41 @@ export function loadWhitelistState(
   if (existsSync(filePath)) {
     const raw = readFileSync(filePath, "utf8");
     const parsed = JSON.parse(raw) as Partial<WhitelistState>;
+    const extraFollowUpPatterns = normalizeIdList(parsed.extraFollowUpPatterns);
     return {
       state: {
         whitelist: normalizeIdList(parsed.whitelist),
         ignoredSuggestions: normalizeIdList(parsed.ignoredSuggestions),
         internalChats: normalizeIdList(parsed.internalChats),
+        ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
       },
       migrated: false,
     };
   }
 
+  const extraFollowUpPatterns = normalizeIdList(fallback.extraFollowUpPatterns);
   const state: WhitelistState = {
     whitelist: normalizeIdList(fallback.whitelist),
     ignoredSuggestions: normalizeIdList(fallback.ignoredSuggestions),
     internalChats: normalizeIdList(fallback.internalChats),
+    ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
   };
   saveWhitelistState(filePath, state);
   return { state, migrated: true };
 }
 
 /**
- * Atomically persists runtime whitelist, ignoredSuggestions, and internalChats with strict 0600 permissions.
- * Leaves tracked `config.json` completely untouched.
+ * Atomically persists runtime whitelist state with strict 0600 permissions.
+ * Leaves tracked `config.json` completely untouched and preserves `extraFollowUpPatterns`.
  */
 export function saveWhitelistState(filePath: string, state: WhitelistState): void {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+  const extraFollowUpPatterns = normalizeIdList(state.extraFollowUpPatterns);
   const clean: WhitelistState = {
     whitelist: normalizeIdList(state.whitelist),
     ignoredSuggestions: normalizeIdList(state.ignoredSuggestions),
     internalChats: normalizeIdList(state.internalChats),
+    ...(extraFollowUpPatterns.length > 0 ? { extraFollowUpPatterns } : {}),
   };
   const tmpPath = `${filePath}.tmp`;
   writeFileSync(tmpPath, `${JSON.stringify(clean, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
