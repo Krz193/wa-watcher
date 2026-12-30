@@ -9,7 +9,7 @@
 
 Bot pemantau pesan WhatsApp pribadi yang berjalan **strictly read-only** di VPS Ubuntu headless. Bot menganalisis konteks percakapan (dan screenshot opsional) memakai AI OpenAI-compatible, lalu mengirim ringkasan, solusi, serta **draft balasan siap copy-paste** ke **Telegram Bot**.
 
-[Fitur](#fitur-utama) · [Contoh Output](#contoh-output-telegram) · [Arsitektur](#struktur-proyek) · [Setup Cepat](#setup-cepat-di-vps) · [Konfigurasi](#referensi-konfigurasi) · [Operasional](#operasional-harian) · [Troubleshooting](#troubleshooting)
+[Fitur](#fitur-utama) · [Contoh Output](#contoh-output-telegram) · [Arsitektur](#struktur-proyek) · [Setup Cepat](#setup-cepat-di-vps) · [Konfigurasi](#referensi-konfigurasi) · [Maintenance](./docs/maintenance.md) · [Troubleshooting](#troubleshooting)
 
 ---
 
