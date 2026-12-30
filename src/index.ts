@@ -7,12 +7,14 @@ import {
   isDigestWindowOpen,
   isIgnoredSuggestion,
   isInternalChat,
+  isMentionOnlyChat,
   isSensitiveMessage,
   loadConfig,
   loadWhitelistState,
   matchesFollowUpPattern,
   resolveWhitelistedId,
   saveWhitelistState,
+  shouldTriggerMentionOnly,
 } from "./filter.js";
 import { Store } from "./store.js";
 import { TelegramNotifier } from "./telegram.js";
@@ -68,6 +70,12 @@ async function main(): Promise<void> {
       new Set([...config.followUpPatterns, ...extraFollowUpPatterns]),
     );
   }
+  const mentionOnlyChats = whitelistState.mentionOnlyChats ?? [];
+  const myAliases = whitelistState.myAliases ?? [];
+  const privateMentionBypass = whitelistState.mentionBypassKeywords ?? [];
+  const combinedMentionBypass = Array.from(
+    new Set([...config.mentionBypassKeywords, ...privateMentionBypass]),
+  );
   if (migrated) {
     console.log(
       `[WHITELIST] Migrasi awal ke ${config.whitelistFile} (${config.whitelist.length} whitelist, ${config.ignoredSuggestions.length} diabaikan).`,
@@ -347,6 +355,15 @@ async function main(): Promise<void> {
     const keywordHit = hasUrgentKeyword(config, msg.text);
     const existing = pendingStates.get(canonicalChatId);
 
+    // Deterministic gate for shared brand groups (e.g. DjituHS): keep saving to SQLite
+    // for context, but skip AI/Telegram unless tagged, replied to, named, or matching narrow web keywords.
+    if (isMentionOnlyChat({ mentionOnlyChats }, canonicalChatId, msg.altChatId)) {
+      const matched = shouldTriggerMentionOnly(msg.text, myAliases, combinedMentionBypass);
+      if (!matched && !existing) {
+        return;
+      }
+    }
+
     const nextState: PendingChatState = {
       chatName: msg.chatName,
       senderName: msg.senderName,
@@ -438,6 +455,9 @@ async function main(): Promise<void> {
         ignoredSuggestions: config.ignoredSuggestions,
         internalChats: config.internalChats,
         extraFollowUpPatterns,
+        mentionOnlyChats,
+        myAliases,
+        mentionBypassKeywords: privateMentionBypass,
       });
       if (action === "internal") {
         console.log(`[WHITELIST] Ditambahkan sebagai INTERNAL via Telegram: ${targetChatId}`);
@@ -460,6 +480,9 @@ async function main(): Promise<void> {
       ignoredSuggestions: config.ignoredSuggestions,
       internalChats: config.internalChats,
       extraFollowUpPatterns,
+      mentionOnlyChats,
+      myAliases,
+      mentionBypassKeywords: privateMentionBypass,
     });
     console.log(`[WHITELIST] Diabaikan via Telegram: ${targetChatId}`);
     return "🙈 Diabaikan";

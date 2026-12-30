@@ -105,6 +105,8 @@ export interface AppConfig {
   internalChats: string[];
   /** Local-only regex patterns for outgoing (fromMe) follow-ups to auto-track temporarily. */
   followUpPatterns: string[];
+  /** Narrow web/technical keywords allowed to bypass `mentionOnlyChats` gating. */
+  mentionBypassKeywords: string[];
   /** Days to keep an auto-tracked follow-up active before auto-expiring. */
   followUpDays: number;
   sensitivePatterns: string[];
