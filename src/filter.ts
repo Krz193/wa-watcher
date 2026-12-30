@@ -153,7 +153,8 @@ export function hasReviewKeyword(
   for (const rawKeyword of config.reviewKeywords) {
     const keyword = rawKeyword.trim();
     if (!keyword) continue;
-    const regex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, "i");
+    // Allow common Indonesian suffixes (-nya, -ku, -mu, -an) while keeping leading word boundary.
+    const regex = new RegExp(`\\b${escapeRegExp(keyword)}(?:nya|ku|mu|an)?\\b`, "i");
     if (regex.test(text)) {
       return true;
     }

@@ -89,7 +89,9 @@ describe("filter", () => {
       ignoredSuggestions: ["ignored@g.us"],
     };
     assert.equal(hasReviewKeyword(reviewConfig, "Kak mau tanya soal Bedshero"), true);
+    assert.equal(hasReviewKeyword(reviewConfig, "Bisa dikirim invoicenya kak?"), true);
     assert.equal(hasReviewKeyword(reviewConfig, "Besok makan bakso yuk"), false);
+    assert.equal(hasReviewKeyword(reviewConfig, "Ini bukan subinvoice"), false);
     assert.equal(isIgnoredSuggestion(reviewConfig, "ignored@g.us"), true);
     assert.equal(isIgnoredSuggestion(reviewConfig, "other@g.us"), false);
 
