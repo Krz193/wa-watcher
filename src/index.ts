@@ -6,6 +6,7 @@ import {
   hasUrgentKeyword,
   isDigestWindowOpen,
   isIgnoredSuggestion,
+  isInternalChat,
   isSensitiveMessage,
   loadConfig,
   loadWhitelistState,
@@ -55,9 +56,11 @@ async function main(): Promise<void> {
   const { state: whitelistState, migrated } = loadWhitelistState(config.whitelistFile, {
     whitelist: config.whitelist,
     ignoredSuggestions: config.ignoredSuggestions,
+    internalChats: config.internalChats,
   });
   config.whitelist = whitelistState.whitelist;
   config.ignoredSuggestions = whitelistState.ignoredSuggestions;
+  config.internalChats = whitelistState.internalChats;
   if (migrated) {
     console.log(
       `[WHITELIST] Migrasi awal ke ${config.whitelistFile} (${config.whitelist.length} whitelist, ${config.ignoredSuggestions.length} diabaikan).`,
@@ -178,6 +181,7 @@ async function main(): Promise<void> {
       }
 
       const context = store.getRecentMessages(chatId, config.contextLimit);
+      const chatType = isInternalChat(config, chatId) ? "internal" : "client";
       const knowledgeSnippet = selectRelevantKnowledge(
         knowledgeBase,
         state.chatName,
@@ -191,6 +195,7 @@ async function main(): Promise<void> {
           urgentKeywordHit: state.urgentKeywordHit,
           imageNeedsManualCheck: state.imageNeedsManualCheck,
           knowledgeSnippet: knowledgeSnippet || undefined,
+          chatType,
         },
         {
           baseUrl: aiBaseUrl,
@@ -221,6 +226,7 @@ async function main(): Promise<void> {
         chatName: state.chatName,
         senderName: state.senderName,
         urgency: result.urgency,
+        chatType,
         needsReply: result.needs_reply,
         summary: result.summary,
         imageNote: result.image_note,
@@ -367,16 +373,23 @@ async function main(): Promise<void> {
   }
 
   async function handleWhitelistAction(
-    action: "add" | "ignore",
+    action: "add" | "internal" | "ignore",
     targetChatId: string,
   ): Promise<string> {
-    if (action === "add") {
+    if (action === "add" || action === "internal") {
       if (!config.whitelist.includes(targetChatId)) {
         config.whitelist.push(targetChatId);
+      }
+      if (action === "internal" && !config.internalChats.includes(targetChatId)) {
+        config.internalChats.push(targetChatId);
       }
       config.ignoredSuggestions = config.ignoredSuggestions.filter((id) => id !== targetChatId);
       reviewCooldowns.delete(targetChatId);
       saveWhitelistState(config.whitelistFile, config);
+      if (action === "internal") {
+        console.log(`[WHITELIST] Ditambahkan sebagai INTERNAL via Telegram: ${targetChatId}`);
+        return "👥 Ditambahkan sebagai Internal Tim";
+      }
       console.log(`[WHITELIST] Ditambahkan via Telegram: ${targetChatId}`);
       return "✅ Ditambahkan ke whitelist";
     }

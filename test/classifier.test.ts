@@ -51,6 +51,7 @@ describe("classifier", () => {
         image: { buffer: Buffer.from("fake-image"), mimeType: "image/png" },
         urgentKeywordHit: false,
         knowledgeSnippet: "Aturan inti Bedshero: gunakan Update by Date.",
+        chatType: "internal",
       },
       {
         baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -70,6 +71,7 @@ describe("classifier", () => {
     assert.equal(Array.isArray(messages?.[1]?.content), true);
     const userParts = messages?.[1]?.content as Array<{ type: string; text?: string }>;
     assert.ok(userParts[0]?.text?.includes("Update by Date"));
+    assert.ok(userParts[0]?.text?.includes("INTERNAL TIM"));
     assert.equal(String(messages?.[0]?.content).includes("Update by Date"), false);
 
     assert.equal(result.is_work, true);

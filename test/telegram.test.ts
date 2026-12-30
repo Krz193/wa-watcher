@@ -35,10 +35,10 @@ describe("TelegramNotifier", () => {
       fetchFn: mockFetch,
     });
 
-    await notifier.sendUrgent(makeItem(1));
+    await notifier.sendUrgent({ ...makeItem(1), chatType: "internal" });
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.parse_mode, "HTML");
-    assert.ok(sent[0]?.text.includes("Grup: <b>Grup &lt;1&gt;</b>"));
+    assert.ok(sent[0]?.text.includes("Grup: <b>Grup &lt;1&gt;</b> • Internal"));
     assert.ok(sent[0]?.text.includes("Dari: Budi &amp; Ani"));
     assert.ok(sent[0]?.text.includes("<b>Ringkasan</b>"));
     assert.ok(sent[0]?.text.includes("<b>Solusi</b>"));
@@ -124,6 +124,7 @@ describe("TelegramNotifier", () => {
     };
     assert.equal(markup.inline_keyboard[0]?.[0]?.callback_data, "wl:a:1203630001@g.us");
     assert.equal(markup.inline_keyboard[0]?.[1]?.callback_data, "wl:i:1203630001@g.us");
+    assert.equal(markup.inline_keyboard[1]?.[0]?.callback_data, "wl:int:1203630001@g.us");
 
     // Unauthorized sender must be rejected without calling onAction.
     let actionCalled = false;

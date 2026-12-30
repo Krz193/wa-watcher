@@ -1,4 +1,10 @@
-import type { ClassificationResult, IncomingImage, StoredMessage, Urgency } from "./types.js";
+import type {
+  ChatType,
+  ClassificationResult,
+  IncomingImage,
+  StoredMessage,
+  Urgency,
+} from "./types.js";
 
 export interface ClassifierOptions {
   baseUrl: string;
@@ -19,6 +25,8 @@ export interface ClassifyInput {
   imageNeedsManualCheck?: boolean;
   /** Optional concise internal docs snippet matched for this chat/message. */
   knowledgeSnippet?: string;
+  /** Distinguishes internal team discussions from client-facing chats. */
+  chatType?: ChatType;
 }
 
 type OpenAiContentPart =
@@ -203,8 +211,18 @@ export async function classifyConversation(
     ...(options.workContext ? [`Preferensi gaya/konteks kerja: ${options.workContext}`] : []),
   ].join("\n");
 
+  const chatTypeHint =
+    input.chatType === "internal"
+      ? "Tipe chat: INTERNAL TIM (lawan bicara adalah rekan tim/atasan yang berdiskusi tentang klien, BUKAN kliennya sendiri). Boleh sapaan singkat santai dan istilah internal bila relevan; fokuskan solusi pada tindakan internal/tindak lanjut klien."
+      : input.chatType === "followup"
+        ? "Tipe chat: FOLLOW-UP KLIEN (klien yang sebelumnya saya hubungi duluan). Gunakan gaya balasan sopan ke klien tanpa jargon internal."
+        : input.chatType === "client"
+          ? "Tipe chat: KLIEN / EKSTERNAL (gunakan gaya balasan sopan ke klien tanpa jargon internal)."
+          : "";
+
   const promptText = [
     `Chat: ${input.chatName}`,
+    chatTypeHint,
     input.urgentKeywordHit ? "Catatan sistem: pesan terbaru memicu keyword kritis." : "",
     input.imageNeedsManualCheck
       ? "Catatan sistem: ada gambar yang tidak diunduh/dianalisis oleh vision."

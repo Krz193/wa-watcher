@@ -8,6 +8,7 @@ import {
   hasUrgentKeyword,
   isDigestWindowOpen,
   isIgnoredSuggestion,
+  isInternalChat,
   isSensitiveMessage,
   isWhitelisted,
   loadConfig,
@@ -101,19 +102,24 @@ describe("filter", () => {
       const migrated = loadWhitelistState(statePath, {
         whitelist: ["a@g.us", "a@g.us"],
         ignoredSuggestions: ["c@g.us"],
+        internalChats: ["a@g.us"],
       });
       assert.equal(migrated.migrated, true);
       assert.deepEqual(migrated.state.whitelist, ["a@g.us"]);
       assert.deepEqual(migrated.state.ignoredSuggestions, ["c@g.us"]);
+      assert.deepEqual(migrated.state.internalChats, ["a@g.us"]);
 
       saveWhitelistState(statePath, {
         whitelist: ["a@g.us", "b@s.whatsapp.net"],
         ignoredSuggestions: ["c@g.us"],
+        internalChats: ["a@g.us"],
       });
       const reloaded = loadWhitelistState(statePath, { whitelist: [], ignoredSuggestions: [] });
       assert.equal(reloaded.migrated, false);
       assert.deepEqual(reloaded.state.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
       assert.deepEqual(reloaded.state.ignoredSuggestions, ["c@g.us"]);
+      assert.equal(isInternalChat(reloaded.state, "a@g.us"), true);
+      assert.equal(isInternalChat(reloaded.state, "b@s.whatsapp.net"), false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

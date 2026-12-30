@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
-import type { DigestItem, IncomingMessage, StoredMessage, Urgency } from "./types.js";
+import type { ChatType, DigestItem, IncomingMessage, StoredMessage, Urgency } from "./types.js";
 
 interface MessageRow {
   id: string;
@@ -18,6 +18,7 @@ interface DigestRow {
   chat_name: string;
   sender_name: string;
   urgency: Exclude<Urgency, "ignore">;
+  chat_type: ChatType | null;
   needs_reply: number;
   summary: string;
   image_note: string | null;
@@ -62,6 +63,7 @@ export class Store {
         chat_name TEXT NOT NULL,
         sender_name TEXT NOT NULL,
         urgency TEXT NOT NULL,
+        chat_type TEXT,
         needs_reply INTEGER NOT NULL,
         summary TEXT NOT NULL,
         image_note TEXT,
@@ -76,6 +78,12 @@ export class Store {
       CREATE INDEX IF NOT EXISTS idx_digest_pending
         ON digest_queue (sent_at, created_at);
     `);
+
+    // Safe additive migration for pre-existing watcher.db files.
+    const cols = this.db.prepare(`PRAGMA table_info(digest_queue)`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "chat_type")) {
+      this.db.exec(`ALTER TABLE digest_queue ADD COLUMN chat_type TEXT`);
+    }
   }
 
   /**
@@ -136,17 +144,18 @@ export class Store {
   enqueueDigest(item: Omit<DigestItem, "id" | "createdAt">): number {
     const stmt = this.db.prepare(`
       INSERT INTO digest_queue (
-        chat_id, chat_name, sender_name, urgency, needs_reply, summary,
+        chat_id, chat_name, sender_name, urgency, chat_type, needs_reply, summary,
         image_note, suggested_action, reply_draft, needs_manual_check,
         message_timestamp, created_at, sent_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
     `);
     const result = stmt.run(
       item.chatId,
       item.chatName,
       item.senderName,
       item.urgency,
+      item.chatType ?? "client",
       item.needsReply ? 1 : 0,
       item.summary,
       item.imageNote ?? null,
@@ -162,7 +171,7 @@ export class Store {
   getPendingDigest(): DigestItem[] {
     const stmt = this.db.prepare(`
       SELECT
-        id, chat_id, chat_name, sender_name, urgency, needs_reply, summary,
+        id, chat_id, chat_name, sender_name, urgency, chat_type, needs_reply, summary,
         image_note, suggested_action, reply_draft, needs_manual_check,
         message_timestamp, created_at
       FROM digest_queue
@@ -176,6 +185,7 @@ export class Store {
       chatName: row.chat_name,
       senderName: row.sender_name,
       urgency: row.urgency,
+      chatType: row.chat_type ?? undefined,
       needsReply: row.needs_reply === 1,
       summary: row.summary,
       imageNote: row.image_note ?? undefined,

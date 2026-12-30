@@ -34,6 +34,7 @@ export interface StoredMessage {
 }
 
 export type Urgency = "urgent" | "normal" | "ignore";
+export type ChatType = "client" | "internal" | "followup";
 
 export interface ClassificationResult {
   is_work: boolean;
@@ -52,6 +53,7 @@ export interface DigestItem {
   chatName: string;
   senderName: string;
   urgency: Exclude<Urgency, "ignore">;
+  chatType?: ChatType;
   needsReply: boolean;
   summary: string;
   imageNote?: string;
@@ -99,6 +101,8 @@ export interface AppConfig {
   reviewKeywords: string[];
   /** Chat IDs dismissed via the Telegram "Abaikan" button. */
   ignoredSuggestions: string[];
+  /** Chat IDs belonging to internal team discussions (not clients). */
+  internalChats: string[];
   sensitivePatterns: string[];
   workContext?: string;
 }
