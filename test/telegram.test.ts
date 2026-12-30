@@ -35,10 +35,10 @@ describe("TelegramNotifier", () => {
       fetchFn: mockFetch,
     });
 
-    await notifier.sendUrgent(makeItem(1));
+    await notifier.sendUrgent({ ...makeItem(1), chatType: "internal" });
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.parse_mode, "HTML");
-    assert.ok(sent[0]?.text.includes("Grup: <b>Grup &lt;1&gt;</b>"));
+    assert.ok(sent[0]?.text.includes("Grup: <b>Grup &lt;1&gt;</b> • Internal"));
     assert.ok(sent[0]?.text.includes("Dari: Budi &amp; Ani"));
     assert.ok(sent[0]?.text.includes("<b>Ringkasan</b>"));
     assert.ok(sent[0]?.text.includes("<b>Solusi</b>"));
@@ -124,6 +124,7 @@ describe("TelegramNotifier", () => {
     };
     assert.equal(markup.inline_keyboard[0]?.[0]?.callback_data, "wl:a:1203630001@g.us");
     assert.equal(markup.inline_keyboard[0]?.[1]?.callback_data, "wl:i:1203630001@g.us");
+    assert.equal(markup.inline_keyboard[1]?.[0]?.callback_data, "wl:int:1203630001@g.us");
 
     // Unauthorized sender must be rejected without calling onAction.
     let actionCalled = false;
@@ -164,5 +165,57 @@ describe("TelegramNotifier", () => {
     assert.equal(allowed, true);
     assert.deepEqual(captured, { action: "add", chatId: "1203630001@g.us" });
     assert.ok(calls.some((c) => c.url.endsWith("/editMessageText")));
+  });
+
+  it("sends follow-up alert with Selesai and Whitelist buttons and parses callbacks", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (url, init) => {
+      calls.push({
+        url: String(url),
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const notifier = new TelegramNotifier({
+      botToken: "tok",
+      chatId: "999",
+      timezone: "Asia/Makassar",
+      fetchFn: mockFetch,
+    });
+
+    await notifier.sendFollowUpAlert({
+      ...makeItem(1),
+      chatId: "628111222333@s.whatsapp.net",
+      chatName: "Klien Domain",
+      senderName: "Klien Domain",
+      chatType: "followup",
+    });
+
+    assert.ok(String(calls[0]?.body.text).includes("FOLLOW-UP"));
+    const markup = calls[0]?.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    assert.equal(markup.inline_keyboard[0]?.[0]?.callback_data, "fu:d:628111222333@s.whatsapp.net");
+    assert.equal(markup.inline_keyboard[0]?.[1]?.callback_data, "fu:w:628111222333@s.whatsapp.net");
+
+    let seenAction = "";
+    const ok = await notifier.handleCallbackUpdate(
+      {
+        update_id: 3,
+        callback_query: {
+          id: "cb3",
+          from: { id: "999" },
+          data: "fu:d:628111222333@s.whatsapp.net",
+          message: { message_id: 50, chat: { id: "999" }, text: "FOLLOW-UP" },
+        },
+      },
+      async (action) => {
+        seenAction = action;
+        return "✅ Follow-up selesai";
+      },
+    );
+    assert.equal(ok, true);
+    assert.equal(seenAction, "followup_done");
   });
 });

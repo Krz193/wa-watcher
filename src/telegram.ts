@@ -7,7 +7,12 @@ const POLL_TIMEOUT_SEC = 10;
 const POLL_FETCH_TIMEOUT_MS = 20_000;
 const MAX_RETRIES = 2;
 
-export type WhitelistAction = "add" | "ignore";
+export type WhitelistAction =
+  | "add"
+  | "internal"
+  | "ignore"
+  | "followup_done"
+  | "followup_whitelist";
 
 export interface ReviewPromptInput {
   chatId: string;
@@ -49,16 +54,17 @@ function escapeHtml(value: string): string {
 
 function formatEntryBlock(item: DigestItem, timezone: string): string {
   const timeStr = formatLocalTime(item.messageTimestamp, timezone);
+  const typeBadge = item.chatType === "internal" ? " • Internal" : "";
   const replyBadge = item.needsReply ? " • Perlu dibalas" : "";
   const isGroup =
     item.chatId.endsWith("@g.us") || item.chatName.trim() !== item.senderName.trim();
 
   const metaLines = isGroup
     ? [
-        `Grup: <b>${escapeHtml(item.chatName)}</b>`,
+        `Grup: <b>${escapeHtml(item.chatName)}</b>${typeBadge}`,
         `Dari: ${escapeHtml(item.senderName)} • ${escapeHtml(timeStr)} WITA${replyBadge}`,
       ]
-    : [`Dari: <b>${escapeHtml(item.senderName)}</b> • ${escapeHtml(timeStr)} WITA${replyBadge}`];
+    : [`Dari: <b>${escapeHtml(item.senderName)}</b>${typeBadge} • ${escapeHtml(timeStr)} WITA${replyBadge}`];
 
   const sections = [
     metaLines.join("\n"),
@@ -142,6 +148,29 @@ export class TelegramNotifier {
     await this.sendHtml(text);
   }
 
+  async sendFollowUpAlert(item: DigestItem, urgent: boolean = false): Promise<void> {
+    const header = urgent ? "🚨 <b>URGENT — FOLLOW-UP</b>" : "📌 <b>FOLLOW-UP</b>";
+    const text = `${header}\n${formatEntryBlock(item, this.options.timezone)}`;
+
+    const doneData = `fu:d:${item.chatId}`;
+    const wlData = `fu:w:${item.chatId}`;
+    const canAttachButtons =
+      Buffer.byteLength(doneData, "utf8") <= 64 && Buffer.byteLength(wlData, "utf8") <= 64;
+
+    const replyMarkup = canAttachButtons
+      ? {
+          inline_keyboard: [
+            [
+              { text: "✅ Selesai", callback_data: doneData },
+              { text: "➕ Whitelist", callback_data: wlData },
+            ],
+          ],
+        }
+      : undefined;
+
+    await this.sendHtml(text, replyMarkup);
+  }
+
   async sendDigest(items: DigestItem[]): Promise<void> {
     if (items.length === 0) return;
     const header = `📋 <b>DIGEST KERJA</b> (${items.length} pesan)`;
@@ -158,9 +187,12 @@ export class TelegramNotifier {
 
   async sendReviewPrompt(input: ReviewPromptInput): Promise<void> {
     const addData = `wl:a:${input.chatId}`;
+    const internalData = `wl:int:${input.chatId}`;
     const ignoreData = `wl:i:${input.chatId}`;
     const canAttachButtons =
-      Buffer.byteLength(addData, "utf8") <= 64 && Buffer.byteLength(ignoreData, "utf8") <= 64;
+      Buffer.byteLength(addData, "utf8") <= 64 &&
+      Buffer.byteLength(internalData, "utf8") <= 64 &&
+      Buffer.byteLength(ignoreData, "utf8") <= 64;
 
     const timeStr = formatLocalTime(input.timestamp, this.options.timezone);
     const isGroup =
@@ -189,6 +221,7 @@ export class TelegramNotifier {
               { text: "✅ Tambah Whitelist", callback_data: addData },
               { text: "❌ Abaikan", callback_data: ignoreData },
             ],
+            [{ text: "👥 Tambah Internal Tim", callback_data: internalData }],
           ],
         }
       : undefined;
@@ -235,8 +268,17 @@ export class TelegramNotifier {
     if (data.startsWith("wl:a:")) {
       action = "add";
       targetChatId = data.slice(5);
+    } else if (data.startsWith("wl:int:")) {
+      action = "internal";
+      targetChatId = data.slice(7);
     } else if (data.startsWith("wl:i:")) {
       action = "ignore";
+      targetChatId = data.slice(5);
+    } else if (data.startsWith("fu:d:")) {
+      action = "followup_done";
+      targetChatId = data.slice(5);
+    } else if (data.startsWith("fu:w:")) {
+      action = "followup_whitelist";
       targetChatId = data.slice(5);
     }
 

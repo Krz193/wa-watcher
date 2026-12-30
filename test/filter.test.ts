@@ -8,10 +8,12 @@ import {
   hasUrgentKeyword,
   isDigestWindowOpen,
   isIgnoredSuggestion,
+  isInternalChat,
   isSensitiveMessage,
   isWhitelisted,
   loadConfig,
   loadWhitelistState,
+  matchesFollowUpPattern,
   resolveWhitelistedId,
   saveWhitelistState,
 } from "../src/filter.js";
@@ -89,7 +91,9 @@ describe("filter", () => {
       ignoredSuggestions: ["ignored@g.us"],
     };
     assert.equal(hasReviewKeyword(reviewConfig, "Kak mau tanya soal Bedshero"), true);
+    assert.equal(hasReviewKeyword(reviewConfig, "Bisa dikirim invoicenya kak?"), true);
     assert.equal(hasReviewKeyword(reviewConfig, "Besok makan bakso yuk"), false);
+    assert.equal(hasReviewKeyword(reviewConfig, "Ini bukan subinvoice"), false);
     assert.equal(isIgnoredSuggestion(reviewConfig, "ignored@g.us"), true);
     assert.equal(isIgnoredSuggestion(reviewConfig, "other@g.us"), false);
 
@@ -99,19 +103,24 @@ describe("filter", () => {
       const migrated = loadWhitelistState(statePath, {
         whitelist: ["a@g.us", "a@g.us"],
         ignoredSuggestions: ["c@g.us"],
+        internalChats: ["a@g.us"],
       });
       assert.equal(migrated.migrated, true);
       assert.deepEqual(migrated.state.whitelist, ["a@g.us"]);
       assert.deepEqual(migrated.state.ignoredSuggestions, ["c@g.us"]);
+      assert.deepEqual(migrated.state.internalChats, ["a@g.us"]);
 
       saveWhitelistState(statePath, {
         whitelist: ["a@g.us", "b@s.whatsapp.net"],
         ignoredSuggestions: ["c@g.us"],
+        internalChats: ["a@g.us"],
       });
       const reloaded = loadWhitelistState(statePath, { whitelist: [], ignoredSuggestions: [] });
       assert.equal(reloaded.migrated, false);
       assert.deepEqual(reloaded.state.whitelist, ["a@g.us", "b@s.whatsapp.net"]);
       assert.deepEqual(reloaded.state.ignoredSuggestions, ["c@g.us"]);
+      assert.equal(isInternalChat(reloaded.state, "a@g.us"), true);
+      assert.equal(isInternalChat(reloaded.state, "b@s.whatsapp.net"), false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -145,5 +154,14 @@ describe("filter", () => {
     assert.equal(hasUrgentKeyword(config, "Ada double booking di Booking.com!"), true);
     assert.equal(hasUrgentKeyword(config, "Staf tidak bisa login ke sistem"), true);
     assert.equal(hasReviewKeyword(config, "Mohon bantu stop sell di channel manager"), true);
+    assert.equal(
+      matchesFollowUpPattern(config, "Masa berlaku website contoh.com akan segera habis"),
+      true,
+    );
+    assert.equal(
+      matchesFollowUpPattern(config, "Apakah ingin perpanjangan domain tahun ini?"),
+      true,
+    );
+    assert.equal(matchesFollowUpPattern(config, "Oke siap nanti kabari ya"), false);
   });
 });

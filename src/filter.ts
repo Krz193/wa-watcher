@@ -80,6 +80,14 @@ export function loadConfig(configPath: string): AppConfig {
     ignoredSuggestions: Array.isArray(parsed.ignoredSuggestions)
       ? parsed.ignoredSuggestions.map((id) => id.trim()).filter(Boolean)
       : [],
+    internalChats: Array.isArray(parsed.internalChats)
+      ? parsed.internalChats.map((id) => id.trim()).filter(Boolean)
+      : [],
+    followUpPatterns: Array.isArray(parsed.followUpPatterns) ? parsed.followUpPatterns : [],
+    followUpDays:
+      typeof parsed.followUpDays === "number" && parsed.followUpDays > 0
+        ? parsed.followUpDays
+        : 14,
     sensitivePatterns: Array.isArray(parsed.sensitivePatterns) ? parsed.sensitivePatterns : [],
     workContext: typeof parsed.workContext === "string" ? parsed.workContext.trim() : undefined,
   };
@@ -153,9 +161,27 @@ export function hasReviewKeyword(
   for (const rawKeyword of config.reviewKeywords) {
     const keyword = rawKeyword.trim();
     if (!keyword) continue;
-    const regex = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, "i");
+    // Allow common Indonesian suffixes (-nya, -ku, -mu, -an) while keeping leading word boundary.
+    const regex = new RegExp(`\\b${escapeRegExp(keyword)}(?:nya|ku|mu|an)?\\b`, "i");
     if (regex.test(text)) {
       return true;
+    }
+  }
+  return false;
+}
+
+export function matchesFollowUpPattern(
+  config: Pick<AppConfig, "followUpPatterns">,
+  text: string,
+): boolean {
+  if (!text) return false;
+  for (const pattern of config.followUpPatterns) {
+    try {
+      if (new RegExp(pattern, "i").test(text)) {
+        return true;
+      }
+    } catch {
+      // Skip malformed regex entry rather than crashing the watcher.
     }
   }
   return false;
@@ -170,9 +196,19 @@ export function isIgnoredSuggestion(
   return ignored.has(chatId) || Boolean(altChatId && ignored.has(altChatId));
 }
 
+export function isInternalChat(
+  config: Pick<AppConfig, "internalChats">,
+  chatId: string,
+  altChatId?: string,
+): boolean {
+  const internal = new Set(config.internalChats);
+  return internal.has(chatId) || Boolean(altChatId && internal.has(altChatId));
+}
+
 export interface WhitelistState {
   whitelist: string[];
   ignoredSuggestions: string[];
+  internalChats: string[];
 }
 
 function normalizeIdList(items: unknown): string[] {
@@ -193,7 +229,7 @@ function normalizeIdList(items: unknown): string[] {
  */
 export function loadWhitelistState(
   filePath: string,
-  fallback: WhitelistState,
+  fallback: Partial<WhitelistState>,
 ): { state: WhitelistState; migrated: boolean } {
   if (existsSync(filePath)) {
     const raw = readFileSync(filePath, "utf8");
@@ -202,6 +238,7 @@ export function loadWhitelistState(
       state: {
         whitelist: normalizeIdList(parsed.whitelist),
         ignoredSuggestions: normalizeIdList(parsed.ignoredSuggestions),
+        internalChats: normalizeIdList(parsed.internalChats),
       },
       migrated: false,
     };
@@ -210,13 +247,14 @@ export function loadWhitelistState(
   const state: WhitelistState = {
     whitelist: normalizeIdList(fallback.whitelist),
     ignoredSuggestions: normalizeIdList(fallback.ignoredSuggestions),
+    internalChats: normalizeIdList(fallback.internalChats),
   };
   saveWhitelistState(filePath, state);
   return { state, migrated: true };
 }
 
 /**
- * Atomically persists runtime whitelist and ignoredSuggestions with strict 0600 permissions.
+ * Atomically persists runtime whitelist, ignoredSuggestions, and internalChats with strict 0600 permissions.
  * Leaves tracked `config.json` completely untouched.
  */
 export function saveWhitelistState(filePath: string, state: WhitelistState): void {
@@ -224,6 +262,7 @@ export function saveWhitelistState(filePath: string, state: WhitelistState): voi
   const clean: WhitelistState = {
     whitelist: normalizeIdList(state.whitelist),
     ignoredSuggestions: normalizeIdList(state.ignoredSuggestions),
+    internalChats: normalizeIdList(state.internalChats),
   };
   const tmpPath = `${filePath}.tmp`;
   writeFileSync(tmpPath, `${JSON.stringify(clean, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
