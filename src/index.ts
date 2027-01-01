@@ -17,7 +17,7 @@ import {
   shouldTriggerMentionOnly,
 } from "./filter.js";
 import { Store } from "./store.js";
-import { TelegramNotifier } from "./telegram.js";
+import { buildBedsheroHandoffPrompt, TelegramNotifier } from "./telegram.js";
 import type { DigestItem, IncomingImage, IncomingMessage } from "./types.js";
 import { BaileysWaSource } from "./wa-source.js";
 
@@ -264,6 +264,30 @@ async function main(): Promise<void> {
       const canSendNormalRealtime =
         result.urgency === "normal" && config.normalRealtimeInWorkHours && inWorkHours;
 
+      if (result.needs_bedshero_check && (canSendUrgentNow || canSendNormalRealtime)) {
+        const promptText = buildBedsheroHandoffPrompt({
+          chatName: state.chatName,
+          senderName: state.senderName,
+          chatType,
+          messageTimestamp: state.latestTimestamp,
+          timezone: config.timezone,
+          summary: result.summary,
+          checkFocus: result.bedshero_check_focus,
+          suggestedAction: result.suggested_action,
+          imageNote: result.image_note,
+          recentMessages: context,
+        });
+        alertItem.handoffId = store.createHandoff({
+          chatId,
+          chatName: state.chatName,
+          senderName: state.senderName,
+          summary: result.summary,
+          suggestedAction: result.suggested_action,
+          checkFocus: result.bedshero_check_focus,
+          promptText,
+        });
+      }
+
       if (canSendUrgentNow) {
         try {
           if (chatType === "followup") {
@@ -503,7 +527,17 @@ async function main(): Promise<void> {
     onDisconnectAlert: (text) => telegram.sendSystemAlert(text),
   });
 
-  telegram.startCallbackPolling(handleWhitelistAction);
+  async function handleAntigravityPrompt(handoffId: number): Promise<string | null> {
+    const handoff = store.getHandoff(handoffId);
+    if (!handoff) {
+      console.log(`[HANDOFF] Konteks #${handoffId} tidak ditemukan/kedaluwarsa.`);
+      return null;
+    }
+    console.log(`[HANDOFF] Prompt Antigravity dikirim untuk #${handoffId} (${handoff.chatName}).`);
+    return handoff.promptText;
+  }
+
+  telegram.startCallbackPolling(handleWhitelistAction, handleAntigravityPrompt);
 
   const digestTimer = setInterval(() => {
     void flushDigestIfDue();

@@ -149,6 +149,10 @@ export function parseClassificationResult(
     : undefined;
   const replyDraft =
     shouldIncludeAction && needsReply ? clampString(parsed.reply_draft, 600) : undefined;
+  const needsBedsheroCheck = shouldIncludeAction && parsed.needs_bedshero_check === true;
+  const bedsheroCheckFocus = needsBedsheroCheck
+    ? clampString(parsed.bedshero_check_focus, 300)
+    : undefined;
 
   return {
     is_work: isWork,
@@ -158,6 +162,8 @@ export function parseClassificationResult(
     ...(imageNote ? { image_note: imageNote } : {}),
     ...(suggestedAction ? { suggested_action: suggestedAction } : {}),
     ...(replyDraft ? { reply_draft: replyDraft } : {}),
+    ...(needsBedsheroCheck ? { needs_bedshero_check: true } : {}),
+    ...(bedsheroCheckFocus ? { bedshero_check_focus: bedsheroCheckFocus } : {}),
     ...(options.expectImageNote && !imageNote ? { needs_manual_check: true } : {}),
   };
 }
@@ -200,8 +206,13 @@ export async function classifyConversation(
     '  "summary": "ringkasan 1 kalimat",',
     '  "image_note": "deskripsi singkat isi gambar jika ada gambar (opsional)",',
     '  "suggested_action": "solusi atau langkah tindak lanjut singkat 1-2 kalimat jika is_work=true dan urgency!=ignore (kosongkan jika ignore/bukan kerja)",',
-    '  "reply_draft": "template balasan WA siap copy-paste jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas). Jika berisi beberapa langkah, gunakan daftar bernomor singkat (1., 2., 3.) dipisahkan escape \\\\n (bukan newline mentah) tanpa bertele-tele; jika bukan langkah, cukup 1-2 kalimat singkat."',
+    '  "reply_draft": "template balasan WA siap copy-paste jika needs_reply=true dan is_work=true (kosongkan jika tidak perlu dibalas). Jika berisi beberapa langkah, gunakan daftar bernomor singkat (1., 2., 3.) dipisahkan escape \\\\n (bukan newline mentah) tanpa bertele-tele; jika bukan langkah, cukup 1-2 kalimat singkat.",',
+    '  "needs_bedshero_check": boolean,',
+    '  "bedshero_check_focus": "detail singkat yang perlu dicek di Bedshero PMS jika needs_bedshero_check=true (kosongkan jika false)"',
     "}",
+    "Aturan needs_bedshero_check:",
+    "- true HANYA jika is_work=true, urgency!=ignore, dan perlu verifikasi data/status/akun di sistem Bedshero PMS (sync gagal, harga/stok beda, double booking, error sistem, billing/invoice, atau cek/buat akun baru saat info sudah lengkap).",
+    "- false untuk pertanyaan panduan UI biasa atau topik di luar Bedshero.",
     "Aturan JSON ketat: selalu escape baris baru sebagai \\n dan escape tanda kutip ganda di dalam string JSON.",
     "Aturan klasifikasi:",
     '- "urgent": butuh tindakan segera (downtime, error produksi, blocker kritis, deadline hari ini, atasan/klien eskalasi).',

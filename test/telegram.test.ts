@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TelegramNotifier } from "../src/telegram.js";
-import type { DigestItem } from "../src/types.js";
+import { buildBedsheroHandoffPrompt, TelegramNotifier } from "../src/telegram.js";
+import type { DigestItem, StoredMessage } from "../src/types.js";
 
 function makeItem(idx: number, summary = "Ringkasan"): DigestItem {
   return {
@@ -217,5 +217,142 @@ describe("TelegramNotifier", () => {
     );
     assert.equal(ok, true);
     assert.equal(seenAction, "followup_done");
+  });
+
+  it("attaches Bedshero Antigravity button on single alerts and replies with <pre> prompt without editing original", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const mockFetch: typeof fetch = async (url, init) => {
+      calls.push({
+        url: String(url),
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const notifier = new TelegramNotifier({
+      botToken: "tok",
+      chatId: "999",
+      timezone: "Asia/Makassar",
+      fetchFn: mockFetch,
+    });
+
+    await notifier.sendWorkAlert({ ...makeItem(1), handoffId: 7 });
+    await notifier.sendFollowUpAlert({ ...makeItem(2), chatType: "followup", handoffId: 8 });
+
+    const workMarkup = calls[0]?.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    assert.equal(workMarkup.inline_keyboard.length, 1);
+    assert.equal(workMarkup.inline_keyboard[0]?.[0]?.callback_data, "ag:7");
+
+    const fuMarkup = calls[1]?.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    assert.equal(fuMarkup.inline_keyboard.length, 2);
+    assert.equal(fuMarkup.inline_keyboard[0]?.[0]?.callback_data, "fu:d:c2@g.us");
+    assert.equal(fuMarkup.inline_keyboard[1]?.[0]?.callback_data, "ag:8");
+
+    // Unauthorized sender must be rejected.
+    let handlerCalled = false;
+    const denied = await notifier.handleCallbackUpdate(
+      {
+        update_id: 10,
+        callback_query: {
+          id: "cb10",
+          from: { id: "111" },
+          data: "ag:7",
+        },
+      },
+      async () => "unused",
+      async () => {
+        handlerCalled = true;
+        return "secret";
+      },
+    );
+    assert.equal(denied, false);
+    assert.equal(handlerCalled, false);
+
+    // Authorized owner gets a reply with <pre> prompt and original alert is never edited.
+    const callsBeforeReply = calls.length;
+    const ok = await notifier.handleCallbackUpdate(
+      {
+        update_id: 11,
+        callback_query: {
+          id: "cb11",
+          from: { id: "999" },
+          data: "ag:7",
+          message: { message_id: 77, chat: { id: "999" }, text: "KERJA" },
+        },
+      },
+      async () => "unused",
+      async (id) => (id === 7 ? "Crosscheck <Villa A> & Rate Plan" : null),
+    );
+    assert.equal(ok, true);
+    const replyCall = calls.slice(callsBeforeReply).find((c) => c.url.endsWith("/sendMessage"));
+    assert.ok(replyCall);
+    assert.equal(replyCall.body.reply_to_message_id, 77);
+    assert.equal(replyCall.body.text, "<pre>Crosscheck &lt;Villa A&gt; &amp; Rate Plan</pre>");
+    assert.equal(
+      calls.slice(callsBeforeReply).some((c) => c.url.endsWith("/editMessageText")),
+      false,
+    );
+
+    // Expired handoff returns false and answers callback without sending message.
+    const callsBeforeExpired = calls.length;
+    const expired = await notifier.handleCallbackUpdate(
+      {
+        update_id: 12,
+        callback_query: {
+          id: "cb12",
+          from: { id: "999" },
+          data: "ag:999",
+          message: { message_id: 78, chat: { id: "999" }, text: "KERJA" },
+        },
+      },
+      async () => "unused",
+      async () => null,
+    );
+    assert.equal(expired, false);
+    assert.equal(
+      calls.slice(callsBeforeExpired).some((c) => c.url.endsWith("/sendMessage")),
+      false,
+    );
+    const answerCall = calls
+      .slice(callsBeforeExpired)
+      .find((c) => c.url.endsWith("/answerCallbackQuery"));
+    assert.equal(answerCall?.body.text, "Konteks sudah kedaluwarsa.");
+  });
+
+  it("builds plain-text Antigravity handoff prompt capped at 3500 chars with up to 6 newest messages", () => {
+    const messages: StoredMessage[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `m${i}`,
+      chatId: "g@g.us",
+      senderName: "Rina",
+      fromMe: false,
+      timestamp: 1_700_000_000_000 + i * 1000,
+      text: `Pesan ke-${i + 1} ${"x".repeat(380)}`,
+    }));
+
+    const prompt = buildBedsheroHandoffPrompt({
+      chatName: "Villa X System Only",
+      senderName: "Rina",
+      chatType: "client",
+      messageTimestamp: Date.parse("2026-12-28T09:30:00+08:00"),
+      timezone: "Asia/Makassar",
+      summary: "Harga di OTA tidak sinkron.",
+      checkFocus: "Villa X, rate plan BAR",
+      suggestedAction: "Cek status sync di Bedshero.",
+      imageNote: "Screenshot menunjukkan error sync.",
+      recentMessages: messages,
+    });
+
+    assert.ok(prompt.length <= 3500);
+    assert.ok(prompt.includes("Crosscheck Bedshero PMS (read-only dulu)"));
+    assert.ok(prompt.includes("Fokus cek: Villa X, rate plan BAR"));
+    assert.ok(prompt.includes("Gambar: Screenshot menunjukkan error sync."));
+    assert.ok(prompt.includes("Pesan ke-8"));
+    assert.equal(prompt.includes("Pesan ke-1 "), false);
+    assert.equal(prompt.includes("Pesan ke-2 "), false);
+    assert.ok(prompt.includes("admin.bedshero.com"));
   });
 });

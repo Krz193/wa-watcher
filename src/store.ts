@@ -1,7 +1,15 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
-import type { ChatType, DigestItem, IncomingMessage, StoredMessage, Urgency } from "./types.js";
+import type {
+  AntigravityHandoff,
+  ChatType,
+  DigestItem,
+  HandoffStatus,
+  IncomingMessage,
+  StoredMessage,
+  Urgency,
+} from "./types.js";
 
 export interface FollowUpEntry {
   chatId: string;
@@ -43,6 +51,20 @@ interface DigestRow {
   needs_manual_check: number;
   message_timestamp: number;
   created_at: number;
+}
+
+interface HandoffRow {
+  id: number;
+  chat_id: string;
+  chat_name: string;
+  sender_name: string;
+  summary: string;
+  suggested_action: string | null;
+  check_focus: string | null;
+  prompt_text: string;
+  status: HandoffStatus;
+  created_at: number;
+  picked_at: number | null;
 }
 
 export class Store {
@@ -104,6 +126,23 @@ export class Store {
 
       CREATE INDEX IF NOT EXISTS idx_followups_expires
         ON followups (expires_at);
+
+      CREATE TABLE IF NOT EXISTS antigravity_handoffs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id TEXT NOT NULL,
+        chat_name TEXT NOT NULL,
+        sender_name TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        suggested_action TEXT,
+        check_focus TEXT,
+        prompt_text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'saved',
+        created_at INTEGER NOT NULL,
+        picked_at INTEGER
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_handoffs_status_created
+        ON antigravity_handoffs (status, created_at);
     `);
 
     // Safe additive migration for pre-existing watcher.db files.
@@ -310,6 +349,57 @@ export class Store {
       .run(chatId, chatId).changes;
   }
 
+  createHandoff(
+    input: Omit<AntigravityHandoff, "id" | "status" | "createdAt" | "pickedAt">,
+    nowMs: number = Date.now(),
+  ): number {
+    const stmt = this.db.prepare(`
+      INSERT INTO antigravity_handoffs (
+        chat_id, chat_name, sender_name, summary, suggested_action,
+        check_focus, prompt_text, status, created_at, picked_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'saved', ?, NULL)
+    `);
+    const result = stmt.run(
+      input.chatId,
+      input.chatName,
+      input.senderName,
+      input.summary,
+      input.suggestedAction ?? null,
+      input.checkFocus ?? null,
+      input.promptText,
+      nowMs,
+    );
+    return Number(result.lastInsertRowid);
+  }
+
+  getHandoff(id: number): AntigravityHandoff | null {
+    const row = this.db
+      .prepare(`
+        SELECT
+          id, chat_id, chat_name, sender_name, summary, suggested_action,
+          check_focus, prompt_text, status, created_at, picked_at
+        FROM antigravity_handoffs
+        WHERE id = ?
+      `)
+      .get(id) as HandoffRow | undefined;
+
+    if (!row) return null;
+    return {
+      id: row.id,
+      chatId: row.chat_id,
+      chatName: row.chat_name,
+      senderName: row.sender_name,
+      summary: row.summary,
+      suggestedAction: row.suggested_action ?? undefined,
+      checkFocus: row.check_focus ?? undefined,
+      promptText: row.prompt_text,
+      status: row.status,
+      createdAt: row.created_at,
+      pickedAt: row.picked_at ?? undefined,
+    };
+  }
+
   prune(maxPerChat: number, retentionDays: number, nowMs: number = Date.now()): void {
     const cutoff = nowMs - retentionDays * 24 * 60 * 60 * 1000;
 
@@ -335,6 +425,7 @@ export class Store {
 
       this.db.prepare(`DELETE FROM digest_queue WHERE sent_at IS NOT NULL AND sent_at < ?`).run(cutoff);
       this.db.prepare(`DELETE FROM followups WHERE expires_at < ?`).run(nowMs);
+      this.db.prepare(`DELETE FROM antigravity_handoffs WHERE created_at < ?`).run(cutoff);
     });
 
     tx();
