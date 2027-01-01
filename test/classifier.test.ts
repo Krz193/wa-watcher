@@ -249,4 +249,81 @@ describe("classifier", () => {
     assert.equal(result.needs_manual_check, undefined);
     assert.equal(result.summary, "Permintaan cek akun baru.");
   });
+
+  it("parses needs_bedshero_check and bedshero_check_focus only when actionable", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_work: true,
+                  urgency: "normal",
+                  needs_reply: true,
+                  summary: "Harga kamar di Booking.com tidak sinkron dengan Bedshero.",
+                  suggested_action: "Cek mapping rate plan dan status sync di Bedshero.",
+                  reply_draft: "Baik kak, kami cek terlebih dahulu ya kak.",
+                  needs_bedshero_check: true,
+                  bedshero_check_focus: "Properti Villa X, Deluxe Room, rate plan BAR tanggal 1-3 Jan.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+
+    const hit = await classifyConversation(
+      { chatName: "Villa X System Only", messages: sampleMessages, urgentKeywordHit: false },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: false,
+        fetchFn: mockFetch,
+      },
+    );
+
+    assert.equal(hit.needs_bedshero_check, true);
+    assert.equal(
+      hit.bedshero_check_focus,
+      "Properti Villa X, Deluxe Room, rate plan BAR tanggal 1-3 Jan.",
+    );
+
+    const ignoreFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_work: true,
+                  urgency: "ignore",
+                  needs_reply: false,
+                  summary: "Terima kasih.",
+                  needs_bedshero_check: true,
+                  bedshero_check_focus: "Tidak boleh terbawa.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+
+    const ignored = await classifyConversation(
+      { chatName: "Villa X System Only", messages: sampleMessages, urgentKeywordHit: false },
+      {
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "test-key",
+        model: "deepseek-flash",
+        enableVision: false,
+        fetchFn: ignoreFetch,
+      },
+    );
+
+    assert.equal(ignored.needs_bedshero_check, undefined);
+    assert.equal(ignored.bedshero_check_focus, undefined);
+  });
 });
