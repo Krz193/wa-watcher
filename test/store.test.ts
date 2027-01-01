@@ -160,4 +160,44 @@ describe("Store", () => {
     assert.equal(store.deleteFollowUp("client@lid"), 1);
     assert.equal(store.getActiveFollowUp("client@lid", undefined, now), null);
   });
+
+  it("creates, retrieves, and prunes antigravity handoffs", () => {
+    store = new Store(":memory:");
+    const now = 1_700_000_000_000;
+    const dayMs = 24 * 60 * 60 * 1000;
+
+    const oldId = store.createHandoff(
+      {
+        chatId: "old@g.us",
+        chatName: "Grup Lama",
+        senderName: "Ani",
+        summary: "Sync lama",
+        promptText: "Prompt lama",
+      },
+      now - 8 * dayMs,
+    );
+    const freshId = store.createHandoff(
+      {
+        chatId: "new@g.us",
+        chatName: "Villa Mawar System Only",
+        senderName: "Dina",
+        summary: "Harga tidak sinkron",
+        suggestedAction: "Cek mapping rate plan",
+        checkFocus: "Villa Mawar, Deluxe Room",
+        promptText: "Crosscheck Bedshero PMS",
+      },
+      now - 1000,
+    );
+
+    const fetched = store.getHandoff(freshId);
+    assert.ok(fetched);
+    assert.equal(fetched.status, "saved");
+    assert.equal(fetched.checkFocus, "Villa Mawar, Deluxe Room");
+    assert.equal(fetched.promptText, "Crosscheck Bedshero PMS");
+    assert.equal(fetched.pickedAt, undefined);
+
+    store.prune(50, 7, now);
+    assert.equal(store.getHandoff(oldId), null);
+    assert.ok(store.getHandoff(freshId));
+  });
 });
