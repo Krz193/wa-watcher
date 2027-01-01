@@ -45,6 +45,24 @@ export interface ClassificationResult {
   suggested_action?: string;
   reply_draft?: string;
   needs_manual_check?: boolean;
+  needs_bedshero_check?: boolean;
+  bedshero_check_focus?: string;
+}
+
+export type HandoffStatus = "saved" | "pending" | "picked" | "done";
+
+export interface AntigravityHandoff {
+  id: number;
+  chatId: string;
+  chatName: string;
+  senderName: string;
+  summary: string;
+  suggestedAction?: string;
+  checkFocus?: string;
+  promptText: string;
+  status: HandoffStatus;
+  createdAt: number;
+  pickedAt?: number;
 }
 
 export interface DigestItem {
@@ -60,6 +78,7 @@ export interface DigestItem {
   suggestedAction?: string;
   replyDraft?: string;
   needsManualCheck: boolean;
+  handoffId?: number;
   messageTimestamp: number;
   createdAt: number;
 }
